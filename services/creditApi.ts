@@ -212,6 +212,8 @@ export interface IncentiveRisk {
     gained?: IncentiveGainRow[];
     gained_invoices?: number;
     value_gained?: number;
+    /** Who the Gain list can be filtered to (people with paid-in-time invoices, flagged or not). */
+    gain_salespeople?: string[];
     scope?: 'mine' | 'team' | 'all' | 'none';
     /** 'se': a salesperson, every amount is their own sales-executive share only. 'total': head
      * of sales + sales executive (managers, credit control, admin). */

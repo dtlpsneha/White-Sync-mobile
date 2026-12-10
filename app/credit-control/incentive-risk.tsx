@@ -92,7 +92,10 @@ export default function IncentiveRiskScreen() {
 
     useFocusEffect(useCallback(() => { load(); }, [load]));
 
-    const people = useMemo(() => [...new Set((data?.rows ?? []).map(r => r.salesperson))].sort(), [data]);
+    // Everyone with a flagged invoice or a paid-in-time one: the Gain tab filters by the latter too.
+    const people = useMemo(
+        () => [...new Set([...(data?.rows ?? []).map(r => r.salesperson), ...(data?.gain_salespeople ?? [])])].filter(Boolean).sort(),
+        [data]);
 
     // Gain: invoices paid in time. The server filters (search, executive) and pages them, 50 at a
     // time, so the phone never holds all of them; the totals are for the whole filtered set.
@@ -234,7 +237,9 @@ export default function IncentiveRiskScreen() {
                                 <Text style={[styles.segLabel, { color: on ? '#FFF' : colors.text }]} numberOfLines={1}>{l.label}</Text>
                             </View>
                             <Text style={[styles.segCount, { color: on ? 'rgba(255,255,255,0.7)' : colors.textSecondary }]}>
-                                {l.key === 'All' ? invoiceCount(base) : l.key === 'Gain' ? (gainOn ? gainInvoices : (data?.gained_invoices ?? 0)) : countLevel(l.key)}
+                                {l.key === 'All' ? invoiceCount(base)
+                                    : l.key === 'Gain' ? (gainOn ? gainInvoices : (query || person !== 'All' ? '–' : (data?.gained_invoices ?? 0)))
+                                    : countLevel(l.key)}
                             </Text>
                         </TouchableOpacity>
                     );
@@ -274,7 +279,7 @@ export default function IncentiveRiskScreen() {
 
     const refresh = (
         <RefreshControl refreshing={refreshing} tintColor={colors.primary}
-            onRefresh={() => { setRefreshing(true); load(true); }} />
+            onRefresh={() => { setRefreshing(true); load(true); if (gainOn) fetchGains(0); }} />
     );
 
     return (

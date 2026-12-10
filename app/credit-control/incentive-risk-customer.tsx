@@ -49,7 +49,9 @@ export default function IncentiveRiskCustomerScreen() {
     const [gainPage, setGainPage] = useState<GainPage | null>(null);
     useFocusEffect(useCallback(() => {
         if (!name) return;
-        loadGains({ customer: name, limit: 100 }).then(r => { if (r.ok) setGainPage(r.data); });
+        // A failed read counts as "none" so the page never waits on it forever.
+        loadGains({ customer: name, limit: 100 }).then(r => setGainPage(
+            r.ok ? r.data : { invoices: 0, value_gained: 0, offset: 0, rows: [], has_more: false }));
     }, [name]));
     const gains = gainPage?.rows ?? [];
     const valueGained = gainPage?.value_gained ?? 0;
@@ -107,6 +109,8 @@ export default function IncentiveRiskCustomerScreen() {
                     </TouchableOpacity>
                 </View>
             ) : loading && !data ? (
+                <ActivityIndicator style={{ marginTop: 40 }} size="large" color={colors.primary} />
+            ) : mine.length === 0 && !gainPage ? (
                 <ActivityIndicator style={{ marginTop: 40 }} size="large" color={colors.primary} />
             ) : mine.length === 0 && gains.length === 0 ? (
                 <View style={styles.empty}>
