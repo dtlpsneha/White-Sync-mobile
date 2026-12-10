@@ -196,7 +196,40 @@ export interface IncentiveRisk {
     lost: number;
     value_at_risk: number;
     rows: IncentiveRiskRow[];
+    /** Counted by invoice, with the money split into gone vs still saveable. Absent on an older SmartOps. */
+    invoices?: number;
+    lost_invoices?: number;
+    value_lost?: number;
+    value_saveable?: number;
+    /** Flagged lines worth nothing, left out of everything above. */
+    zero_left_out?: number;
+    zero_left_out_invoices?: number;
+    /** Invoices the customer paid in time, and what each earned. */
+    gained?: IncentiveGainRow[];
+    gained_invoices?: number;
+    value_gained?: number;
+    scope?: 'mine' | 'team' | 'all' | 'none';
 }
+
+/** An invoice paid in time: the incentive it earned, as ERPNext recorded it. */
+export interface IncentiveGainRow {
+    id: string;
+    invoice: string;
+    customer: string;
+    salesperson: string;
+    product: string;
+    invoice_date: string | null;
+    paid_on: string | null;
+    /** Interest days when it was paid; under 90. */
+    days_to_pay: number;
+    sales: number;
+    incentive_earned: number;
+    se_incentive: number;
+    hos_incentive: number;
+}
+
+/** The fourth status beside Warning, Critical and Lost: the incentive was earned. */
+export const GAIN_LEVEL = { key: 'Gain' as const, label: 'Gain', hex: '#2E9E6B', rule: 'paid in time' };
 
 /** Warning from 60 effective days, Critical from 75, Lost from 90 (the incentive is gone past it). */
 export const RISK_LEVELS: { key: RiskLevel; label: string; hex: string; rule: string }[] = [

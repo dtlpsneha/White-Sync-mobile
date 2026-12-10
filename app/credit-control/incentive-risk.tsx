@@ -35,14 +35,14 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import {
-    CustomerSummary, LevelBar, ORDER, RiskRow, byCustomer, daysLeftText, levelOf, money,
+    CustomerSummary, GainRow, LevelBar, ORDER, RiskRow, byCustomer, daysLeftText, invoiceCount, levelOf, money,
 } from '@/components/credit/IncentiveRiskParts';
 import { dmy } from '@/components/orders/format';
 import { BandStats } from '@/components/ui/Midnight';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Colors, Radius, Shadow, toneFor } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { IncentiveRisk, IncentiveRiskRow, RISK_LEVELS, RiskLevel, loadIncentiveRisk } from '@/services/creditApi';
+import { GAIN_LEVEL, IncentiveRisk, IncentiveRiskRow, RISK_LEVELS, RiskLevel, loadIncentiveRisk } from '@/services/creditApi';
 
 const SOON_DAYS = 7;
 
@@ -71,7 +71,7 @@ export default function IncentiveRiskScreen() {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [query, setQuery] = useState('');
-    const [level, setLevel] = useState<RiskLevel | 'All'>('All');
+    const [level, setLevel] = useState<RiskLevel | 'Gain' | 'All'>('All');
     const [person, setPerson] = useState<string>('All');
     const [sort, setSort] = useState<Sort>('soonest');
     const [soon, setSoon] = useState(false);
@@ -90,7 +90,17 @@ export default function IncentiveRiskScreen() {
 
     useFocusEffect(useCallback(() => { load(); }, [load]));
 
-    const people = useMemo(() => [...new Set((data?.rows ?? []).map(r => r.salesperson))].sort(), [data]);
+    const people = useMemo(
+        () => [...new Set([...(data?.rows ?? []), ...(data?.gained ?? [])].map(r => r.salesperson))].sort(), [data]);
+
+    // Gain: invoices paid in time, narrowed by the same search and executive.
+    const gains = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        return (data?.gained ?? []).filter(g =>
+            (person === 'All' || g.salesperson === person)
+            && (!q || g.invoice.toLowerCase().includes(q) || g.customer.toLowerCase().includes(q)));
+    }, [data, query, person]);
+    const gainOn = level === 'Gain';
 
     // Everything but the level filter and the "soon" shortcut, so their counts stay honest.
     const base = useMemo(() => {
@@ -102,11 +112,11 @@ export default function IncentiveRiskScreen() {
 
     const isSoon = (r: IncentiveRiskRow) => r.risk_level !== 'Lost' && r.days_remaining >= 0 && r.days_remaining <= SOON_DAYS;
     const soonRows = base.filter(isSoon);
-    const countLevel = (l: RiskLevel) => base.filter(r => r.risk_level === l).length;
+    const countLevel = (l: RiskLevel) => invoiceCount(base.filter(r => r.risk_level === l));
 
     const shown = useMemo(
-        () => base.filter(r => (level === 'All' || r.risk_level === level) && (!soon || isSoon(r))),
-        [base, level, soon],
+        () => (gainOn ? [] : base.filter(r => (level === 'All' || r.risk_level === level) && (!soon || isSoon(r)))),
+        [base, level, soon, gainOn],
     );
 
     const groups: Group[] = useMemo(() => {
@@ -128,9 +138,14 @@ export default function IncentiveRiskScreen() {
         ? b.atRisk - a.atRisk || b.rows.length - a.rows.length
         : (a.next?.days_remaining ?? 9999) - (b.next?.days_remaining ?? 9999) || b.atRisk - a.atRisk)), [shown, sort]);
 
-    const lost = shown.filter(r => r.risk_level === 'Lost').length;
-    const atRisk = shown.reduce((s, r) => s + r.incentive_at_risk, 0);
+    // Invoices, not lines; and what is already gone apart from what paying now would still save.
+    const lostRows = shown.filter(r => r.risk_level === 'Lost');
+    const lostInvoices = invoiceCount(lostRows);
+    const valueLost = lostRows.reduce((s, r) => s + r.incentive_at_risk, 0);
+    const valueSaveable = shown.filter(r => r.risk_level !== 'Lost').reduce((s, r) => s + r.incentive_at_risk, 0);
+    const valueGained = gains.reduce((s, g) => s + g.incentive_earned, 0);
     const filtering = !!query || level !== 'All' || person !== 'All' || soon;
+    const zeroOut = data?.zero_left_out ?? 0;
 
     const clear = () => { setQuery(''); setLevel('All'); setPerson('All'); setSoon(false); };
     const openCustomer = (name: string) =>
@@ -150,7 +165,7 @@ export default function IncentiveRiskScreen() {
             </View>
 
             {/* The one list worth chasing today. */}
-            {soonRows.length > 0 && (
+            {!gainOn && soonRows.length > 0 && (
                 <TouchableOpacity activeOpacity={0.85} onPress={() => setSoon(v => !v)}
                     style={[styles.soon, {
                         backgroundColor: soon ? colors.ink : colors.surface,
@@ -183,7 +198,7 @@ export default function IncentiveRiskScreen() {
             </View>
 
             <View style={styles.segment}>
-                {([{ key: 'All' as const, label: 'All', hex: '' }, ...RISK_LEVELS.slice().reverse()]).map(l => {
+                {([{ key: 'All' as const, label: 'All', hex: '' }, ...RISK_LEVELS.slice().reverse(), GAIN_LEVEL]).map(l => {
                     const on = l.key === level;
                     const tone = l.hex ? toneFor(theme, l.hex) : colors.text;
                     return (
@@ -196,7 +211,7 @@ export default function IncentiveRiskScreen() {
                                 <Text style={[styles.segLabel, { color: on ? '#FFF' : colors.text }]} numberOfLines={1}>{l.label}</Text>
                             </View>
                             <Text style={[styles.segCount, { color: on ? 'rgba(255,255,255,0.7)' : colors.textSecondary }]}>
-                                {l.key === 'All' ? base.length : countLevel(l.key)}
+                                {l.key === 'All' ? invoiceCount(base) : l.key === 'Gain' ? invoiceCount(gains) : countLevel(l.key)}
                             </Text>
                         </TouchableOpacity>
                     );
@@ -229,7 +244,8 @@ export default function IncentiveRiskScreen() {
 
     const footer = data ? (
         <Text style={[styles.footer, { color: colors.textSecondary }]}>
-            Warning from 60 days of credit, Critical from 75, Lost from 90 · as of {dmy(data.as_of)} · from ERPNext
+            Warning from 60 days of credit, Critical from 75, Lost from 90 · Gain = paid in time · as of {dmy(data.as_of)} · from ERPNext
+            {zeroOut > 0 ? `\n${zeroOut} flagged lines worth ₹0 are left out.` : ''}
         </Text>
     ) : undefined;
 
@@ -242,15 +258,24 @@ export default function IncentiveRiskScreen() {
         <View style={[styles.container, { backgroundColor: colors.background }]}>
             <ScreenHeader
                 title="Incentive risk"
-                subtitle={data ? `Unpaid invoices since ${dmy(data.from_date)} · everyone's` : 'Incentive slipping away on unpaid bills'}
+                subtitle={data
+                    ? `Since ${dmy(data.from_date)} · ${data.scope === 'mine' ? 'your invoices' : data.scope === 'team' ? "your team's" : "everyone's"}`
+                    : 'Incentive slipping away on unpaid bills'}
                 align="left"
                 onBack={() => (router.canGoBack() ? router.back() : router.replace('/credit-control' as any))}
             >
-                <BandStats items={[
-                    { label: 'Flagged', value: data ? String(shown.length) : '—' },
-                    { label: 'Already lost', value: data ? String(lost) : '—', color: '#F07A55' },
-                    { label: 'Incentive at risk', value: data ? money(atRisk) : '—', color: colors.amber, flex: 1.6 },
-                ]} />
+                {gainOn ? (
+                    <BandStats items={[
+                        { label: 'Paid in time', value: data ? String(invoiceCount(gains)) : '—' },
+                        { label: 'Incentive gained', value: data ? money(valueGained) : '—', color: toneFor('dark', GAIN_LEVEL.hex), flex: 1.6 },
+                    ]} />
+                ) : (
+                    <BandStats items={[
+                        { label: 'Invoices', value: data ? String(invoiceCount(shown)) : '—' },
+                        { label: `Lost · ${lostInvoices}`, value: data ? money(valueLost) : '—', color: '#F07A55', flex: 1.3 },
+                        { label: 'Still saveable', value: data ? money(valueSaveable) : '—', color: colors.amber, flex: 1.3 },
+                    ]} />
+                )}
             </ScreenHeader>
 
             {error ? (
@@ -263,6 +288,19 @@ export default function IncentiveRiskScreen() {
                 </View>
             ) : loading && !data ? (
                 <ActivityIndicator style={{ marginTop: 40 }} size="large" color={colors.primary} />
+            ) : gainOn ? (
+                <FlatList
+                    data={gains}
+                    keyExtractor={g => g.id}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={styles.list}
+                    refreshControl={refresh}
+                    ListHeaderComponent={header}
+                    ListEmptyComponent={empty}
+                    ListFooterComponent={footer}
+                    initialNumToRender={12}
+                    renderItem={({ item }) => <GainRow g={item} colors={colors} theme={theme} onCustomer={openCustomer} />}
+                />
             ) : view === 'customers' ? (
                 <FlatList
                     data={customers}
