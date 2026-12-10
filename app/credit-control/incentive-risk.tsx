@@ -167,6 +167,8 @@ export default function IncentiveRiskScreen() {
     const gainInvoices = gainPage?.invoices ?? data?.gained_invoices ?? 0;
     const filtering = !!query || level !== 'All' || person !== 'All' || soon;
     const zeroOut = data?.zero_left_out ?? 0;
+    // A salesperson sees only their own sales-executive share; everyone else the whole slab.
+    const seOnly = data?.amount_basis === 'se' || gainPage?.amount_basis === 'se';
 
     const clear = () => { setQuery(''); setLevel('All'); setPerson('All'); setSoon(false); };
     const openCustomer = (name: string) =>
@@ -265,7 +267,7 @@ export default function IncentiveRiskScreen() {
 
     const footer = data ? (
         <Text style={[styles.footer, { color: colors.textSecondary }]}>
-            Warning from 60 days of credit, Critical from 75, Lost from 90 · Gain = paid in time · as of {dmy(data.as_of)} · from ERPNext
+            Warning from 60 days of credit, Critical from 75, Lost from 90 · Gain = paid in time{seOnly ? ' · amounts are your sales-executive share' : ''} · as of {dmy(data.as_of)} · from ERPNext
             {zeroOut > 0 ? `\n${zeroOut} flagged lines worth ₹0 are left out.` : ''}
         </Text>
     ) : undefined;
@@ -333,7 +335,7 @@ export default function IncentiveRiskScreen() {
                         </View>
                     )}
                     initialNumToRender={12}
-                    renderItem={({ item }) => <GainRow g={item} colors={colors} theme={theme} onCustomer={openCustomer} />}
+                    renderItem={({ item }) => <GainRow g={item} colors={colors} theme={theme} onCustomer={openCustomer} seOnly={seOnly} />}
                 />
             ) : view === 'customers' ? (
                 <FlatList
@@ -380,7 +382,7 @@ export default function IncentiveRiskScreen() {
                             </Pressable>
                         );
                     }}
-                    renderItem={({ item }) => <RiskRow r={item} colors={colors} theme={theme} onCustomer={openCustomer} />}
+                    renderItem={({ item }) => <RiskRow r={item} colors={colors} theme={theme} onCustomer={openCustomer} seOnly={seOnly} />}
                 />
             )}
 

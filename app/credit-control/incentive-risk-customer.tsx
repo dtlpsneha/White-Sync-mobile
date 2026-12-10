@@ -53,6 +53,7 @@ export default function IncentiveRiskCustomerScreen() {
     }, [name]));
     const gains = gainPage?.rows ?? [];
     const valueGained = gainPage?.value_gained ?? 0;
+    const seOnly = data?.amount_basis === 'se' || gainPage?.amount_basis === 'se';
 
     // Products by incentive at risk (the money), biggest first; falls back to invoice count when
     // every amount is nil (long-lost lines often are).
@@ -129,7 +130,7 @@ export default function IncentiveRiskCustomerScreen() {
                                 <Text style={[styles.cardTitle, { color: toneFor(theme, GAIN_LEVEL.hex) }]}>{money(valueGained)}</Text>
                             </View>
                             {(allGains ? gains : gains.slice(0, 3)).map(g => (
-                                <GainRow key={g.id} g={g} colors={colors} theme={theme} title="invoice" />
+                                <GainRow key={g.id} g={g} colors={colors} theme={theme} title="invoice" seOnly={seOnly} />
                             ))}
                             {(gains.length > 3 || gainPage?.has_more) && (
                                 <TouchableOpacity onPress={() => setAllGains(v => !v)} hitSlop={8}>
@@ -236,10 +237,10 @@ export default function IncentiveRiskCustomerScreen() {
                             </TouchableOpacity>
                         )}
                     </View>}
-                    {shown.map(r => <RiskRow key={r.id} r={r} colors={colors} theme={theme} title="invoice" />)}
+                    {shown.map(r => <RiskRow key={r.id} r={r} colors={colors} theme={theme} title="invoice" seOnly={seOnly} />)}
 
                     <Text style={[styles.footer, { color: colors.textSecondary }]}>
-                        Warning from 60 days of credit, Critical from 75, Lost from {CUT_OFF} · from ERPNext
+                        Warning from 60 days of credit, Critical from 75, Lost from {CUT_OFF}{seOnly ? ' · amounts are your sales-executive share' : ''} · from ERPNext
                     </Text>
                 </ScrollView>
             )}
