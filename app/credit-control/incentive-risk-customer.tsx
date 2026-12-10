@@ -16,7 +16,7 @@ import { BandStats } from '@/components/ui/Midnight';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Colors, Radius, Shadow, toneFor } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { GAIN_LEVEL, IncentiveRisk, RiskLevel, loadIncentiveRisk } from '@/services/creditApi';
+import { GAIN_LEVEL, GainPage, IncentiveRisk, RiskLevel, loadGains, loadIncentiveRisk } from '@/services/creditApi';
 
 export default function IncentiveRiskCustomerScreen() {
     const router = useRouter();
@@ -45,9 +45,14 @@ export default function IncentiveRiskCustomerScreen() {
     const mine = useMemo(() => (data?.rows ?? []).filter(r => r.customer === name), [data, name]);
     const s = useMemo(() => summarise(name, mine), [name, mine]);
 
-    // Invoices this customer paid in time (newest first, as SmartOps sends them).
-    const gains = useMemo(() => (data?.gained ?? []).filter(g => g.customer === name), [data, name]);
-    const valueGained = gains.reduce((s, g) => s + g.incentive_earned, 0);
+    // Invoices this customer paid in time, newest first; the server narrows them to the customer.
+    const [gainPage, setGainPage] = useState<GainPage | null>(null);
+    useFocusEffect(useCallback(() => {
+        if (!name) return;
+        loadGains({ customer: name, limit: 100 }).then(r => { if (r.ok) setGainPage(r.data); });
+    }, [name]));
+    const gains = gainPage?.rows ?? [];
+    const valueGained = gainPage?.value_gained ?? 0;
 
     // Products by incentive at risk (the money), biggest first; falls back to invoice count when
     // every amount is nil (long-lost lines often are).
@@ -119,17 +124,17 @@ export default function IncentiveRiskCustomerScreen() {
                         <View style={card}>
                             <View style={styles.listHead}>
                                 <Text style={[styles.cardTitle, { color: colors.text }]}>
-                                    Gain · {gains.length} paid in time
+                                    Gain · {gainPage?.invoices ?? gains.length} paid in time
                                 </Text>
                                 <Text style={[styles.cardTitle, { color: toneFor(theme, GAIN_LEVEL.hex) }]}>{money(valueGained)}</Text>
                             </View>
                             {(allGains ? gains : gains.slice(0, 3)).map(g => (
                                 <GainRow key={g.id} g={g} colors={colors} theme={theme} title="invoice" />
                             ))}
-                            {gains.length > 3 && (
+                            {(gains.length > 3 || gainPage?.has_more) && (
                                 <TouchableOpacity onPress={() => setAllGains(v => !v)} hitSlop={8}>
                                     <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 13, textAlign: 'center' }}>
-                                        {allGains ? 'Show fewer' : `Show all ${gains.length}`}
+                                        {allGains ? 'Show fewer' : `Show all ${gains.length}${gainPage?.has_more ? '+' : ''}`}
                                     </Text>
                                 </TouchableOpacity>
                             )}

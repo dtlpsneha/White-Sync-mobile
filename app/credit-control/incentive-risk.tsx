@@ -17,7 +17,7 @@
  * Read-only: nothing here changes anything.
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     FlatList,
@@ -42,7 +42,9 @@ import { BandStats } from '@/components/ui/Midnight';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Colors, Radius, Shadow, toneFor } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { GAIN_LEVEL, IncentiveRisk, IncentiveRiskRow, RISK_LEVELS, RiskLevel, loadIncentiveRisk } from '@/services/creditApi';
+import {
+    GAIN_LEVEL, GainPage, IncentiveGainRow, IncentiveRisk, IncentiveRiskRow, RISK_LEVELS, RiskLevel, loadGains, loadIncentiveRisk,
+} from '@/services/creditApi';
 
 const SOON_DAYS = 7;
 
@@ -90,17 +92,35 @@ export default function IncentiveRiskScreen() {
 
     useFocusEffect(useCallback(() => { load(); }, [load]));
 
-    const people = useMemo(
-        () => [...new Set([...(data?.rows ?? []), ...(data?.gained ?? [])].map(r => r.salesperson))].sort(), [data]);
+    const people = useMemo(() => [...new Set((data?.rows ?? []).map(r => r.salesperson))].sort(), [data]);
 
-    // Gain: invoices paid in time, narrowed by the same search and executive.
-    const gains = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        return (data?.gained ?? []).filter(g =>
-            (person === 'All' || g.salesperson === person)
-            && (!q || g.invoice.toLowerCase().includes(q) || g.customer.toLowerCase().includes(q)));
-    }, [data, query, person]);
+    // Gain: invoices paid in time. The server filters (search, executive) and pages them, 50 at a
+    // time, so the phone never holds all of them; the totals are for the whole filtered set.
     const gainOn = level === 'Gain';
+    const [gainPage, setGainPage] = useState<GainPage | null>(null);
+    const [gains, setGains] = useState<IncentiveGainRow[]>([]);
+    const [gainBusy, setGainBusy] = useState(false);
+    const [gainError, setGainError] = useState<string | null>(null);
+    const gainSeq = useRef(0);
+
+    const fetchGains = useCallback(async (offset: number) => {
+        const seq = ++gainSeq.current;
+        setGainBusy(true);
+        const r = await loadGains({ q: query, salesperson: person === 'All' ? undefined : person, offset });
+        if (seq !== gainSeq.current) return;          // a newer filter has been asked for since
+        setGainBusy(false);
+        if (!r.ok) { setGainError(r.error); return; }
+        setGainError(null);
+        setGainPage(r.data);
+        setGains(prev => (offset === 0 ? r.data.rows : [...prev, ...r.data.rows]));
+    }, [query, person]);
+
+    // Re-read from the top when Gain is opened or its filters change (the search waits for a pause).
+    useEffect(() => {
+        if (!gainOn) return;
+        const t = setTimeout(() => { fetchGains(0); }, query ? 350 : 0);
+        return () => clearTimeout(t);
+    }, [gainOn, fetchGains, query]);
 
     // Everything but the level filter and the "soon" shortcut, so their counts stay honest.
     const base = useMemo(() => {
@@ -143,7 +163,8 @@ export default function IncentiveRiskScreen() {
     const lostInvoices = invoiceCount(lostRows);
     const valueLost = lostRows.reduce((s, r) => s + r.incentive_at_risk, 0);
     const valueSaveable = shown.filter(r => r.risk_level !== 'Lost').reduce((s, r) => s + r.incentive_at_risk, 0);
-    const valueGained = gains.reduce((s, g) => s + g.incentive_earned, 0);
+    const valueGained = gainPage?.value_gained ?? data?.value_gained ?? 0;
+    const gainInvoices = gainPage?.invoices ?? data?.gained_invoices ?? 0;
     const filtering = !!query || level !== 'All' || person !== 'All' || soon;
     const zeroOut = data?.zero_left_out ?? 0;
 
@@ -211,7 +232,7 @@ export default function IncentiveRiskScreen() {
                                 <Text style={[styles.segLabel, { color: on ? '#FFF' : colors.text }]} numberOfLines={1}>{l.label}</Text>
                             </View>
                             <Text style={[styles.segCount, { color: on ? 'rgba(255,255,255,0.7)' : colors.textSecondary }]}>
-                                {l.key === 'All' ? invoiceCount(base) : l.key === 'Gain' ? invoiceCount(gains) : countLevel(l.key)}
+                                {l.key === 'All' ? invoiceCount(base) : l.key === 'Gain' ? (gainOn ? gainInvoices : (data?.gained_invoices ?? 0)) : countLevel(l.key)}
                             </Text>
                         </TouchableOpacity>
                     );
@@ -266,7 +287,7 @@ export default function IncentiveRiskScreen() {
             >
                 {gainOn ? (
                     <BandStats items={[
-                        { label: 'Paid in time', value: data ? String(invoiceCount(gains)) : '—' },
+                        { label: 'Paid in time', value: data ? String(gainInvoices) : '—' },
                         { label: 'Incentive gained', value: data ? money(valueGained) : '—', color: toneFor('dark', GAIN_LEVEL.hex), flex: 1.6 },
                     ]} />
                 ) : (
@@ -296,8 +317,21 @@ export default function IncentiveRiskScreen() {
                     contentContainerStyle={styles.list}
                     refreshControl={refresh}
                     ListHeaderComponent={header}
-                    ListEmptyComponent={empty}
-                    ListFooterComponent={footer}
+                    ListEmptyComponent={gainBusy ? <ActivityIndicator style={{ marginTop: 30 }} color={colors.primary} /> : empty}
+                    ListFooterComponent={(
+                        <View>
+                            {gainError ? <Text style={[styles.footer, { color: colors.danger }]}>{gainError}</Text> : null}
+                            {gainPage?.has_more ? (
+                                <TouchableOpacity onPress={() => fetchGains(gains.length)} disabled={gainBusy}
+                                    style={[styles.clearBtn, { borderColor: colors.primary, alignSelf: 'center' }]}>
+                                    <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 13 }}>
+                                        {gainBusy ? 'Loading…' : `Load more (${gains.length} of ${gainInvoices})`}
+                                    </Text>
+                                </TouchableOpacity>
+                            ) : null}
+                            {footer}
+                        </View>
+                    )}
                     initialNumToRender={12}
                     renderItem={({ item }) => <GainRow g={item} colors={colors} theme={theme} onCustomer={openCustomer} />}
                 />
