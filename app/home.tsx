@@ -536,6 +536,7 @@ export default function HomeScreen() {
                                 { label: 'QUOTATION CREATED', sub: 'Create & track quotations', icon: 'document-text', from: '#F2B134', to: '#D99A14', route: '/quotations', mode: 'replace' as const },
                                 { label: 'CUSTOMER PURCHASE ORDER', sub: 'Orders from customers', icon: 'cart', from: '#3F8F6B', to: '#2F5D50', route: '/sales-orders', mode: 'replace' as const },
                                 { label: 'MY ORDERS', sub: 'Order → invoice → dispatch, with LRs', icon: 'git-network', from: '#F07A55', to: '#E4572E', route: '/my-orders', mode: 'push' as const },
+                                { label: 'DISPATCH', sub: 'Scan items and send goods against an invoice', icon: 'cube', from: '#3F8F6B', to: '#2F5D50', route: '/dispatch', mode: 'push' as const },
                                 { label: 'SALES INVOICE HISTORY (DETAILED)', sub: 'Line-item invoice detail', icon: 'receipt', from: '#5B95C6', to: '#3E7CB1', route: '/daily-sales-report/invoice-history', mode: 'push' as const },
                                 { label: 'SERVICE INVOICES', sub: 'LC service invoices', icon: 'construct', from: '#A97BCB', to: '#8E5BB5', route: '/daily-sales-report/invoice-history?service=1', mode: 'push' as const },
                                 { label: 'DAILY SALES INVOICE (CUMULATIVE)', sub: 'Brand-wise daily totals', icon: 'bar-chart', from: '#F07A55', to: '#E4572E', route: '/daily-sales-report', mode: 'push' as const },

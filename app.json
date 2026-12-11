@@ -89,6 +89,13 @@
         }
       ],
       [
+        "expo-camera",
+        {
+          "cameraPermission": "The app uses your camera to scan item labels for dispatch and to take photos of receipts and maintenance work.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "The app accesses your photos to let you attach receipts and images to maintenance visits.",
