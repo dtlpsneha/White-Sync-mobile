@@ -35,6 +35,7 @@ export const SideNav = ({ onDark = false }: { onDark?: boolean }) => {
         { id: 'quotes', icon: 'document-text-outline', activeIcon: 'document-text', label: 'Quotes', route: '/quotations', color: '#D99A14', mode: 'replace' as const },
         { id: 'orders', icon: 'cart-outline', activeIcon: 'cart', label: 'Sales Orders', route: '/sales-orders', color: '#2F5D50', mode: 'replace' as const },
         { id: 'myOrders', icon: 'git-network-outline', activeIcon: 'git-network', label: 'My Orders', route: '/my-orders', color: '#2F7D5B', mode: 'push' as const },
+        { id: 'dispatch', icon: 'cube-outline', activeIcon: 'cube', label: 'Dispatch', route: '/dispatch', color: '#2F5D50', mode: 'push' as const },
         { id: 'visits', icon: 'calendar-outline', activeIcon: 'calendar', label: 'Visits', route: '/maintenance', color: '#8E5BB5', mode: 'replace' as const },
         { id: 'calculator', icon: 'calculator-outline', activeIcon: 'calculator', label: 'Price Calculator', route: '/price-calculator', color: '#2F7D5B', mode: 'push' as const },
         { id: 'invoiceHistory', icon: 'receipt-outline', activeIcon: 'receipt', label: 'Sales Invoice History', route: '/daily-sales-report/invoice-history', color: '#3E7CB1', mode: 'push' as const },

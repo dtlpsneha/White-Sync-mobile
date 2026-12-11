@@ -32,7 +32,6 @@ export default function ProfileScreen() {
     const [userName, setUserName] = useState('User');
     const [userId, setUserId] = useState('');
     const [isManager, setIsManager] = useState(false);
-    const [showAllQuotes, setShowAllQuotes] = useState(false);
 
     useEffect(() => {
         loadUserData();
@@ -63,9 +62,6 @@ export default function ProfileScreen() {
 
             const manager = await SecureStore.getItemAsync('is_manager');
             setIsManager(manager === 'true');
-
-            const showQuotes = await SecureStore.getItemAsync('show_all_quotes');
-            setShowAllQuotes(showQuotes === 'true');
         } catch (error) {
             console.error('[Profile] Error loading user data:', error);
         }
@@ -130,12 +126,10 @@ export default function ProfileScreen() {
 
     const firstLetter = userName ? userName.charAt(0).toUpperCase() : 'U';
     const role = isManager ? 'Sales Manager' : 'Sales Executive';
-    const scope = showAllQuotes ? 'All quotes' : 'Own quotes only';
 
     const infoRows: { icon: keyof typeof Ionicons.glyphMap; label: string; value: string }[] = [
         { icon: 'mail-outline', label: 'Email / User ID', value: userId || '—' },
         { icon: 'shield-checkmark-outline', label: 'Access level', value: isManager ? 'Manager' : 'Executive' },
-        { icon: 'eye-outline', label: 'Scope', value: scope },
     ];
 
     return (
@@ -157,7 +151,7 @@ export default function ProfileScreen() {
                         </View>
                     </View>
                 </View>
-                <BandChips items={[isManager ? 'Manager' : 'Executive', scope]} />
+                <BandChips items={[isManager ? 'Manager' : 'Executive']} />
             </ScreenHeader>
 
             <ScrollView
