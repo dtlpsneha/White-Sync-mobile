@@ -193,6 +193,30 @@ export default function TeamScreen() {
     // Messages chosen for sharing: hold one to start, tap to add or remove, then Share.
     const [chosen, setChosen] = useState<string[]>([]);
     const toggle = (id: string) => setChosen(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
+    // Delete: offered when every chosen message is my own and still there. Each one is
+    // deleted for everyone and stays as "Message deleted".
+    const chosenJobs = chat.filter(j => chosen.includes(j.id));
+    const canDeleteChosen = !!me && chosenJobs.length > 0 && chosenJobs.every(j => !j.deleted && j.author.id === me);
+    const deleteChosen = () => {
+        const n = chosenJobs.length;
+        Alert.alert(n === 1 ? 'Delete message?' : `Delete ${n} messages?`,
+            'They are deleted for everyone and their jobs are cancelled. Replies stay.', [
+            { text: 'Cancel', style: 'cancel' },
+            {
+                text: 'Delete', style: 'destructive', onPress: async () => {
+                    let failed: string | null = null;
+                    for (const j of chosenJobs) {
+                        const r = await team.deletePost(j.id);
+                        if (!r.ok) { failed = r.error; break; }
+                        setChat(prev => mergeNewestFirst([r.data.job], prev));
+                    }
+                    setChosen([]);
+                    loadMine();
+                    if (failed) Alert.alert('Not deleted', failed);
+                },
+            },
+        ]);
+    };
     const shareChosen = async () => {
         // Oldest first, the way they read in the chat (the list is newest first).
         const picked = chat.filter(j => chosen.includes(j.id) && !j.deleted).reverse();
@@ -260,7 +284,8 @@ export default function TeamScreen() {
                 <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                     keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
                     {chosen.length > 0 && (
-                        <SelectionBar count={chosen.length} colors={colors} onShare={shareChosen} onClear={() => setChosen([])} />
+                        <SelectionBar count={chosen.length} colors={colors} onShare={shareChosen} onClear={() => setChosen([])}
+                            onDelete={canDeleteChosen ? deleteChosen : undefined} />
                     )}
                     {waiting > 0 && chosen.length === 0 && (
                         <TouchableOpacity onPress={() => switchTo('mine')} activeOpacity={0.85}
@@ -401,7 +426,12 @@ async function announceNew(mineJobs: Job[]): Promise<void> {
             return;
         }
         const seen = new Set<string>(kept.ids);
-        for (const job of mineJobs.filter(j => !seen.has(j.id))) {
+        // A job the server already pushed to this phone is in the tray: do not say it twice.
+        const pushed = new Set<string>(
+            (await Notifications.getPresentedNotificationsAsync().catch(() => []))
+                .map(n => n.request.content.data?.teamJobId)
+                .filter((id): id is string => typeof id === 'string'));
+        for (const job of mineJobs.filter(j => !seen.has(j.id) && !pushed.has(j.id))) {
             await notificationService.postLocalNotification(
                 `${job.kind_label} — from ${displayName(job.author.name)}`,
                 job.body || job.customer_hint || 'A new job for you', { teamJobId: job.id });

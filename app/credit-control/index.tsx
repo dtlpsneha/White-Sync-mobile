@@ -79,6 +79,7 @@ export default function CreditControlScreen() {
                     { label: 'Outstanding', value: t ? inr(t.outstanding).replace('.00', '') : '—', flex: 1.2 },
                     { label: 'Overdue', value: t ? inr(t.overdue).replace('.00', '') : '—', color: colors.amber, flex: 1.2 },
                     { label: 'Still owed', value: t ? inr(t.net_overdue).replace('.00', '') : '—', color: '#F07A55', flex: 1.2 },
+                    { label: 'Interest', value: t?.interest_running !== undefined ? inr(t.interest_running).replace('.00', '') : '—', color: colors.amber, flex: 1 },
                 ]} />
             </ScreenHeader>
 
@@ -93,6 +94,20 @@ export default function CreditControlScreen() {
                         </TouchableOpacity>
                     )}
                 </View>
+                {/* Everyone's incentive at risk -- not narrowed to your own customers. */}
+                <TouchableOpacity activeOpacity={0.85} onPress={() => router.push('/credit-control/incentive-risk' as any)}
+                    style={[styles.matchCard, Shadow.card(theme), { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                    <View style={[styles.matchIcon, { backgroundColor: colors.ink }]}>
+                        <Ionicons name="hourglass" size={18} color="#F2B134" />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={[styles.matchTitle, { color: colors.text }]}>Incentive risk</Text>
+                        <Text style={[styles.matchSub, { color: colors.textSecondary }]} numberOfLines={1}>
+                            Unpaid invoices where the incentive is slipping away
+                        </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+                </TouchableOpacity>
                 {/* Matching payments to bills is accounts work: not offered to salespeople. */}
                 {data?.scope === 'all' && (
                     <TouchableOpacity activeOpacity={0.85} onPress={() => router.push('/payment-matching' as any)}
@@ -196,6 +211,11 @@ function Row({ a, colors, theme, onPress }: { a: Ageing; colors: typeof Colors.l
                     </View>
                 </View>
                 <FollowUpLine a={a} colors={colors} theme={theme} />
+                {(a.interest_running ?? 0) > 1 && (
+                    <Text style={[styles.meta, { marginTop: 0 }]} numberOfLines={1}>
+                        Credit is costing <Text style={{ color: toneFor(theme, '#D99A14'), fontWeight: '800' }}>{inr(a.interest_running ?? 0).replace('.00', '')}</Text> in interest so far
+                    </Text>
+                )}
                 {/* How the unpaid money splits by lateness */}
                 <View style={styles.bar}>
                     {BUCKETS.map(b => {
