@@ -16,7 +16,7 @@
 
 import * as SecureStore from 'expo-secure-store';
 import { smartopsUrl } from '@/constants/config';
-import { apiGet, apiPost, apiPostForm } from '@/utils/api';
+import { apiDelete, apiGet, apiPost, apiPostForm } from '@/utils/api';
 import { onSessionEnd } from '@/utils/sessionCache';
 import { showAccessAlert } from '@/utils/accessAlert';
 
@@ -56,11 +56,11 @@ export interface Attachment {
 
 // ─────────────────────────── files filed by type ───────────────────────────
 
-export type DocFieldType = 'text' | 'longtext' | 'amount' | 'date' | 'customer' | 'supplier' | 'invoices';
+export type DocFieldType = 'text' | 'longtext' | 'amount' | 'date' | 'customer' | 'supplier' | 'invoices' | 'select';
 
 /** One field a document type asks for. A customer / supplier field also carries the ERPNext
  * id it was picked as, under "<key>_id". */
-export interface DocField { key: string; label: string; type: DocFieldType; required: boolean }
+export interface DocField { key: string; label: string; type: DocFieldType; required: boolean; options?: string[] }
 
 /** What a file can be filed as. The list comes from SmartOps, so a new type needs no app build. */
 export interface DocType { key: string; label: string; icon: string; fields: DocField[] }
@@ -231,6 +231,34 @@ export interface Reply {
 export interface JobDetail { job: Job; thread: Reply[] }
 export interface Jobs { view: JobView; jobs: Job[]; next_before?: string | null }
 export interface People { me: Person; people: Person[]; kinds: { kind: JobKind; label: string }[] }
+
+// ─────────────────────────── direct messages (app/bff/direct.py) ───────────────────────────
+
+/** A photo or PDF on a private message; `url` is SmartOps' own route, open to the two people only. */
+export interface DirectFile { name: string; mime: string; url: string }
+
+export interface DirectMessage {
+    id: string;
+    from_me: boolean;
+    text: string;
+    at: string;
+    /** The other person has opened it (meaningful on my own messages). */
+    read: boolean;
+    deleted: boolean;
+    file?: DirectFile | null;
+}
+
+export interface DirectConversation {
+    person_id: string;
+    name: string;
+    last_text: string;
+    last_at: string;
+    from_me: boolean;
+    unread: number;
+}
+
+export interface DirectConversations { unread: number; conversations: DirectConversation[] }
+export interface DirectThread { me_id: string; person_id: string; name: string; messages: DirectMessage[]; more: boolean }
 
 export interface PlanLine {
     line_no: number; description: string; qty?: number | null; rate?: number | null; item_code?: string | null;
@@ -518,6 +546,31 @@ export const team = {
     },
 };
 
+/**
+ * Private one-to-one messages. SmartOps only ever answers with the signed-in person's own
+ * conversations; nothing from them is kept on the phone.
+ */
+export const direct = {
+    conversations: () => get<DirectConversations>('/bff/v1/team/direct'),
+    unread: () => get<{ unread: number }>('/bff/v1/team/direct/unread'),
+    thread: (personId: string, before?: string | null) =>
+        get<DirectThread>(`/bff/v1/team/direct/${personId}${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+    send: (personId: string, body: string, file?: PickedFile | null) => {
+        const f = new FormData();
+        f.append('body', body);
+        if (file?.uri) {
+            const name = file.name || file.uri.split('/').pop() || 'photo.jpg';
+            f.append('file', { uri: file.uri, name, type: file.mimeType || 'image/jpeg' } as any);
+        }
+        return call<DirectMessage>(h => apiPostForm(smartopsUrl(`/bff/v1/team/direct/${personId}`), f, h));
+    },
+    read: (personId: string) => post<{ read: number }>(`/bff/v1/team/direct/${personId}/read`),
+    remove: (messageId: string) =>
+        call<{ read: number }>(h => apiDelete(smartopsUrl(`/bff/v1/team/direct/messages/${messageId}`), null, h)),
+    /** A message's photo, as an image source with the headers SmartOps needs. */
+    fileSource: async (f: DirectFile) => ({ uri: smartopsUrl(f.url), headers: await authHeaders() }),
+};
+
 /** Shown only while SmartOps is too old to give its own list (nothing is saved from them). */
 const PREVIEW_TYPES: DocType[] = [
     { key: 'customer_po', label: 'Customer PO', icon: 'cart-outline', fields: [
@@ -542,7 +595,7 @@ const PREVIEW_TYPES: DocType[] = [
         { key: 'payment_date', label: 'Payment date', type: 'date', required: false }] },
     { key: 'dispatch_lr', label: 'Dispatch / LR', icon: 'car-outline', fields: [
         { key: 'invoices', label: 'Invoices', type: 'invoices', required: true },
-        { key: 'transporter', label: 'Transporter', type: 'text', required: false },
+        { key: 'mode_of_transportation', label: 'Mode of Transportation', type: 'select', required: true, options: ['By Hand', 'Courier', 'Transport'] },
         { key: 'lr_no', label: 'LR no', type: 'text', required: false },
         { key: 'lr_date', label: 'LR date', type: 'date', required: false }] },
     { key: 'delivery_challan', label: 'Delivery challan', icon: 'clipboard-outline', fields: [
