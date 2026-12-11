@@ -27,11 +27,17 @@ export interface Shareable {
 /** The most files one share carries: more than this is a mistake, and slow. */
 const MAX_FILES = 10;
 
-/** The message as plain words: who, what they said, and how its file was filed. */
+/** An LR's item lines as the chat bubble shows them: one line per invoice, as filed. */
+function itemLines(a: Attachment | null | undefined): string[] {
+    return String(a?.doc_details?.items || '').split('\n').filter(Boolean);
+}
+
+/** The message as plain words: who, what they said, how its file was filed, and an LR's items. */
 export function messageText(m: Shareable): string {
     const filed = m.attachment ? filedLine(m.attachment) : null;
+    const items = itemLines(m.attachment);
     const who = m.author ? displayName(m.author.name) : 'SmartOps';
-    return [`${who}:`, m.body, filed].filter(Boolean).join('\n').trim();
+    return [`${who}:`, m.body, filed, ...items].filter(Boolean).join('\n').trim();
 }
 
 /** A file fetched with this person's sign-in into the phone's cache. */
@@ -77,7 +83,7 @@ export async function shareMessages(list: Shareable[]): Promise<void> {
             return;
         }
         // Only the filed line and who said it, with no words of its own: nothing to paste.
-        const hasWords = ms.some(m => m.body.trim() || (m.attachment && filedLine(m.attachment)));
+        const hasWords = ms.some(m => m.body.trim() || (m.attachment && (filedLine(m.attachment) || itemLines(m.attachment).length)));
 
         const files = (await Promise.all(attachments.map(fetchFile))).filter((f): f is NonNullable<typeof f> => !!f);
         if (!files.length) {
