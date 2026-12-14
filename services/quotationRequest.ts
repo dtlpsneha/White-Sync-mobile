@@ -9,10 +9,10 @@ import { apiGet, apiPost } from '@/utils/api';
 
 export type RequestType = 'quotation' | 'proforma';
 
-/** The values of the ERP Quotation's "BO Executive" dropdown (a Select field). ERP refuses any other value. */
-export const BO_EXECUTIVES = ['Gayathri', 'Sandhiya', 'Narayanan'];
-
 export const REQUEST_BRANDS = ['HABASIT', 'PRECITEX', 'INSPIRON', 'SUPREME', 'STERLING', 'WHITENCO', 'RMP'];
+
+/** Back-office executives, as the ERP Quotation's BO Executive field offers them. */
+export const BO_EXECUTIVES = ['Gayathri', 'Sandhiya', 'Narayanan'];
 
 /** ERP naming series per brand, as the ERP Quotation form offers them. */
 const SERIES: Record<string, Record<RequestType, string>> = {
@@ -179,7 +179,7 @@ export async function emailQuotationToSales(p: {
         (p.lines.length
             ? `<table border="1" cellpadding="4" style="border-collapse:collapse"><tr><th>S.No</th><th>Item</th><th>Qty</th></tr>${itemRows}</table>`
             : '') +
-        `<p>Customer: <b>${esc(p.customerLabel)}</b>${p.isNewCustomer ? ' <i>(new customer, not in ERP yet)</i>' : ''}<br>Date: ${date}</p>` +
+        `<p>${p.boExecutive ? `BO Executive: <b>${esc(p.boExecutive)}</b><br>` : ''}Customer: <b>${esc(p.customerLabel)}</b>${p.isNewCustomer ? ' <i>(new customer, not in ERP yet)</i>' : ''}<br>Date: ${date}</p>` +
         (p.specialInstructions
             ? `<p><b>Special Instructions:</b><br>${esc(p.specialInstructions).replace(/\n/g, '<br>')}</p>`
             : '') +
@@ -193,8 +193,8 @@ export async function emailQuotationToSales(p: {
         name: p.name,
         recipients: HOS_EMAIL,
         sender: p.senderEmail,
-        sender_full_name: p.senderName || p.senderEmail,
-        subject: `${brandLabel(p.brand)} ${p.typeLabel} Request on ${date} from ${who}`,
+        sender_full_name: 'White&Co',
+        subject: `${brandLabel(p.brand)} ${p.typeLabel} Request ${p.requestNo} (${p.sourceLabel}) on ${date} from ${p.senderName || p.senderEmail}`,
         content,
         communication_medium: 'Email',
         send_email: 1,
