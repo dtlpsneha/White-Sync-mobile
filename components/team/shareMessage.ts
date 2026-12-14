@@ -32,11 +32,54 @@ function itemLines(a: Attachment | null | undefined): string[] {
     return String(a?.doc_details?.items || '').split('\n').filter(Boolean);
 }
 
+/**
+ * A Dispatch / LR entry as a card for sharing: customer, invoice, and each item with its
+ * size and quantity. Item lines are stored as "INV: item dims × qty".
+ */
+function lrCard(a: Attachment): string | null {
+    if (a.doc_type !== 'dispatch_lr') return null;
+    const d = a.doc_details || {};
+    // Items may be one per line, or comma separated on one line ("item × 820, item × 300").
+    const rows: { inv: string; text: string }[] = [];
+    for (const l of itemLines(a)) {
+        const m = /^([^:]+):\s*(.*)$/.exec(l);
+        const inv = m ? m[1].trim() : '';
+        const parts: string[] = [];
+        for (const piece of (m ? m[2] : l).split(',').map(p => p.trim()).filter(Boolean)) {
+            // A piece with no "×" qty is the rest of the item before it (a comma inside a name).
+            if (parts.length && !/×/.test(piece)) parts[parts.length - 1] += `, ${piece}`;
+            else parts.push(piece);
+        }
+        parts.forEach(text => rows.push({ inv, text }));
+    }
+    if (!rows.length && !d.lr_no) return null;
+    const invoice = rows.find(r => r.inv)?.inv || d.invoice_no || d.invoice_numbers || '';
+    const lines = [
+        '📦 Dispatch / LR Details',
+        '',
+        `Customer: ${d.customer || d.supplier || '-'}`,
+        `Invoice No.: ${invoice || '-'}`,
+    ];
+    if (rows.length) {
+        lines.push('', 'Dispatched Items:');
+        rows.forEach((r, i) => {
+            const q = /^(.*?)\s*×\s*([\d.,]+)\s*$/.exec(r.text);
+            // "19 X 35.5" → "19 × 35.5" so the size reads as in the card.
+            const name = (q ? q[1] : r.text).replace(/(\d)\s*[xX]\s*(?=\d)/g, '$1 × ').trim();
+            const qty = q ? q[2] : '';
+            lines.push(`${i + 1}. ${name}${qty ? ` – Qty: ${qty}` : ''}`);
+        });
+    }
+    return lines.join('\n');
+}
+
 /** The message as plain words: who, what they said, how its file was filed, and an LR's items. */
 export function messageText(m: Shareable): string {
+    const who = m.author ? displayName(m.author.name) : 'SmartOps';
+    const card = m.attachment ? lrCard(m.attachment) : null;
+    if (card) return [`${who}:`, m.body.trim()].filter(Boolean).join('\n') + '\n\n' + card;
     const filed = m.attachment ? filedLine(m.attachment) : null;
     const items = itemLines(m.attachment);
-    const who = m.author ? displayName(m.author.name) : 'SmartOps';
     return [`${who}:`, m.body, filed, ...items].filter(Boolean).join('\n').trim();
 }
 
