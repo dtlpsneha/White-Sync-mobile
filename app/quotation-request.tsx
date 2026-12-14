@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,11 +14,19 @@ import {
     RequestItem,
     RequestType,
     createRequestDraft,
+    brandLabel,
     emailQuotationToSales,
-    searchItemsByBrand,
+    quotationRecipients,
+    loadBrandItems,
+    matchItems,
 } from '@/services/quotationRequest';
+import { SaveResult, SaveResultDialog } from '@/components/quotation/SaveResultDialog';
 
-type Line = { key: number; item: RequestItem | null; query: string; results: RequestItem[]; qty: string };
+type Line = { key: number; item: RequestItem | null; query: string; qty: string };
+/** One brand's items, or why they could not be read. */
+type BrandItems = { items?: RequestItem[]; error?: string };
+/** Matches listed under the search box; more than this and the form gets too long to scroll. */
+const MAX_RESULTS = 30;
 
 /** Quotation / Proforma request: choose the type, then brand, customer and one or more items with quantities. Saved to ERP as a Draft. */
 export default function QuotationRequestScreen() {
@@ -28,7 +36,7 @@ export default function QuotationRequestScreen() {
     const nextKey = useRef(2);
     const formScrollRef = useRef<ScrollViewInstance>(null);
 
-    const newLine = (key: number): Line => ({ key, item: null, query: '', results: [], qty: '' });
+    const newLine = (key: number): Line => ({ key, item: null, query: '', qty: '' });
 
     const [source, setSource] = useState<'white' | 'direct' | null>(null);
     const [type, setType] = useState<RequestType | null>(null);
@@ -43,6 +51,23 @@ export default function QuotationRequestScreen() {
     const [newCustomer, setNewCustomer] = useState('');
     const [notes, setNotes] = useState('');
     const [saving, setSaving] = useState(false);
+    const [saveResult, setSaveResult] = useState<SaveResult | null>(null);
+    // Each chosen brand's items, read once so the search does not wait for ERP on every letter.
+    const [catalogue, setCatalogue] = useState<Record<string, BrandItems>>({});
+
+    const loadItems = useCallback(async (b: string) => {
+        setCatalogue(c => ({ ...c, [b]: {} }));
+        try {
+            const items = await loadBrandItems(b);
+            setCatalogue(c => ({ ...c, [b]: { items } }));
+        } catch (e: any) {
+            setCatalogue(c => ({ ...c, [b]: { error: e?.message || 'Could not read the items.' } }));
+        }
+    }, []);
+
+    useEffect(() => {
+        if (brand) loadItems(brand);
+    }, [brand, loadItems]);
 
     useEffect(() => {
         const q = customerQuery.trim();
@@ -120,9 +145,13 @@ export default function QuotationRequestScreen() {
             const counterKey = type === 'quotation' ? 'quotation_request_no' : 'proforma_request_no';
             const requestNo = (parseInt((await SecureStore.getItemAsync(counterKey)) || '0', 10) || 0) + 1;
             await SecureStore.setItemAsync(counterKey, String(requestNo));
-            let mailNote = '';
+            const today = new Date();
+            const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+            const date = `${pad(today.getDate())}-${pad(today.getMonth() + 1)}-${today.getFullYear()}`;
+            const customerLabel = customer ? (customer.customer_name || customer.name) : newName;
+            let email: SaveResult['email'];
             if (!senderEmail) {
-                mailNote = 'Email not sent: your user email is not known. Log out and log in again.';
+                email = { status: 'skipped', reason: 'Your user email is not known. Log out and log in again.' };
             } else {
                 try {
                     await emailQuotationToSales({
@@ -131,7 +160,7 @@ export default function QuotationRequestScreen() {
                         senderEmail,
                         senderName,
                         typeLabel,
-                        customerLabel: customer ? (customer.customer_name || customer.name) : newName,
+                        customerLabel,
                         isNewCustomer: !customer,
                         lines: lineList,
                         brand,
@@ -140,12 +169,22 @@ export default function QuotationRequestScreen() {
                         notes: notes.trim() || undefined,
                         boExecutive: boExecutive || undefined,
                     });
-                    mailNote = 'Emailed to hos@whitenco.net.';
+                    email = { status: 'sent', ...quotationRecipients(senderEmail) };
                 } catch (e: any) {
-                    mailNote = `Saved, but the email was not sent: ${e?.message || 'unknown error'}`;
+                    email = { status: 'failed', error: e?.message || 'unknown error' };
                 }
             }
-            Alert.alert('Saved in ERP', `${name} was saved as a Draft in ERP.\n${mailNote}`, [{ text: 'OK', onPress: () => router.back() }]);
+            setSaveResult({
+                docName: name,
+                typeLabel,
+                brandLabel: brandLabel(brand),
+                customerLabel,
+                isNewCustomer: !customer,
+                boExecutive: boExecutive || undefined,
+                itemCount: lineList.length,
+                date,
+                email,
+            });
         } catch (e: any) {
             Alert.alert('Not saved', e?.message || 'ERP did not accept the request.');
         } finally {
@@ -182,6 +221,10 @@ export default function QuotationRequestScreen() {
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
             <Stack.Screen options={{ headerShown: false }} />
+            <SaveResultDialog
+                result={saveResult}
+                onClose={() => { setSaveResult(null); router.back(); }}
+            />
             <ScreenHeader title="Quotation / Proforma" subtitle={`Step ${step} of 5 · ${stepHint}`} align="left" onBack={onBack}>
                 <StepTracker steps={['Executive', 'Source', 'Brand', 'Type', 'Details']} current={step} />
                 {chosen.length ? <BandChips items={chosen} /> : null}
@@ -273,7 +316,8 @@ export default function QuotationRequestScreen() {
                                 key={l.key}
                                 index={i}
                                 line={l}
-                                brand={brand}
+                                catalogue={catalogue[brand]}
+                                onRetry={() => loadItems(brand)}
                                 canRemove={lines.length > 1}
                                 onChange={patch => patchLine(l.key, patch)}
                                 onRemove={() => removeLine(l.key)}
@@ -329,11 +373,12 @@ export default function QuotationRequestScreen() {
 
 /** One item line: its own item search and quantity. */
 function ItemLine({
-    index, line, brand, canRemove, onChange, onRemove, colors, field, label,
+    index, line, catalogue, onRetry, canRemove, onChange, onRemove, colors, field, label,
 }: {
     index: number;
     line: Line;
-    brand: string;
+    catalogue?: BrandItems;
+    onRetry: () => void;
     canRemove: boolean;
     onChange: (patch: Partial<Line>) => void;
     onRemove: () => void;
@@ -341,16 +386,12 @@ function ItemLine({
     field: any[];
     label: any[];
 }) {
-    useEffect(() => {
-        const q = line.query.trim();
-        if (q.length < 2 || line.item) { if (line.results.length) onChange({ results: [] }); return; }
-        const h = setTimeout(async () => {
-            onChange({ results: await searchItemsByBrand(brand, q) });
-        }, 300);
-        return () => clearTimeout(h);
-        // onChange is a fresh closure each render; the search depends only on these values
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [line.query, line.item, brand]);
+    const searching = !line.item && line.query.trim().length >= 2;
+    const items = catalogue?.items;
+    const found = useMemo(
+        () => (searching && items ? matchItems(items, line.query) : []),
+        [searching, items, line.query],
+    );
 
     return (
         <View style={[styles.lineBox, { borderColor: colors.border }]}>
@@ -363,7 +404,7 @@ function ItemLine({
                 )}
             </View>
             {line.item ? (
-                <TouchableOpacity style={[styles.selected, { borderColor: colors.primary, backgroundColor: colors.primarySoft }]} onPress={() => onChange({ item: null, query: '', results: [] })}>
+                <TouchableOpacity style={[styles.selected, { borderColor: colors.primary, backgroundColor: colors.primarySoft }]} onPress={() => onChange({ item: null, query: '' })}>
                     <Text style={[styles.selectedText, { color: colors.primaryVariant }]}>{line.item.item_name}</Text>
                     <Ionicons name="close-circle" size={18} color={colors.primary} />
                 </TouchableOpacity>
@@ -375,13 +416,29 @@ function ItemLine({
                         placeholderTextColor={colors.textSecondary}
                         value={line.query}
                         onChangeText={query => onChange({ query })}
+                        autoCorrect={false}
                     />
-                    {line.results.map(it => (
-                        <TouchableOpacity key={it.item_code} style={[styles.resultRow, { borderBottomColor: colors.border }]} onPress={() => onChange({ item: it, results: [] })}>
+                    {searching && !items && (catalogue?.error ? (
+                        <TouchableOpacity onPress={onRetry}>
+                            <Text style={[styles.hint, { color: colors.danger }]}>{catalogue.error} Tap to retry.</Text>
+                        </TouchableOpacity>
+                    ) : (
+                        <Text style={[styles.hint, { color: colors.textSecondary }]}>Loading items…</Text>
+                    ))}
+                    {searching && !!items && found.length === 0 && (
+                        <Text style={[styles.hint, { color: colors.textSecondary }]}>No items found</Text>
+                    )}
+                    {found.slice(0, MAX_RESULTS).map(it => (
+                        <TouchableOpacity key={it.item_code} style={[styles.resultRow, { borderBottomColor: colors.border }]} onPress={() => onChange({ item: it })}>
                             <Text style={[styles.resultText, { color: colors.text }]}>{it.item_name}</Text>
                             <Text style={[styles.hint, { color: colors.textSecondary }]}>{it.item_code}</Text>
                         </TouchableOpacity>
                     ))}
+                    {found.length > MAX_RESULTS && (
+                        <Text style={[styles.hint, { color: colors.textSecondary }]}>
+                            Showing {MAX_RESULTS} of {found.length}. Type more to narrow the list.
+                        </Text>
+                    )}
                 </>
             )}
             <Text style={label}>Quantity</Text>

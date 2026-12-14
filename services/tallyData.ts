@@ -28,7 +28,7 @@ export type StockData = {
 const session = () => SecureStore.getItemAsync('session_cookies');
 
 /** `parent` is needed to read a child table (e.g. List Price History) on its own; ERP refuses it otherwise. */
-async function listDocs(doctype: string, fields: string[], filters: any[] = [], parent = ''): Promise<any[]> {
+export async function listDocs(doctype: string, fields: string[], filters: any[] = [], parent = ''): Promise<any[]> {
     const qs =
         `fields=${encodeURIComponent(JSON.stringify(fields))}` +
         (filters.length ? `&filters=${encodeURIComponent(JSON.stringify(filters))}` : '') +

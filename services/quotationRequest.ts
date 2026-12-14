@@ -59,6 +59,28 @@ export async function searchItemsByBrand(brand: string, query: string): Promise<
     return ((res.data as any)?.data || []) as RequestItem[];
 }
 
+/** All of one brand's items, read once and then searched on the phone. Throws when ERP can't be read. */
+export async function loadBrandItems(brand: string): Promise<RequestItem[]> {
+    const filters = [['brand', '=', brand], ['disabled', '=', 0], ['has_variants', '=', 0]];
+    const qs =
+        `fields=${encodeURIComponent(JSON.stringify(['item_code', 'item_name', 'stock_uom']))}` +
+        `&filters=${encodeURIComponent(JSON.stringify(filters))}` +
+        `&order_by=${encodeURIComponent('item_name asc')}` +
+        `&limit_page_length=0`;
+    const res = await apiGet(apiUrl(`/api/resource/Item?${qs}`), await session());
+    if (!res.ok) throw new Error(erpErrorText(res.data) || 'Could not read the items from ERP.');
+    return ((res.data as any)?.data || []) as RequestItem[];
+}
+
+/** Items whose name or code holds every typed word, in any order. */
+export function matchItems(items: RequestItem[], query: string): RequestItem[] {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return items.filter(i => {
+        const text = `${i.item_name} ${i.item_code}`.toLowerCase();
+        return words.every(w => text.includes(w));
+    });
+}
+
 /** Frappe puts errors in _server_messages (a JSON-encoded list of JSON messages). Pull out readable text. */
 function erpErrorText(data: any): string {
     try {
@@ -137,8 +159,15 @@ const BRAND_LABELS: Record<string, string> = { WHITENCO: 'White & Co', RMP: 'RMP
 export const brandLabel = (brand: string) =>
     BRAND_LABELS[brand] || brand.charAt(0).toUpperCase() + brand.slice(1).toLowerCase();
 
-/** Address that receives every mobile quotation request. */
+/** Address that receives every mobile quotation request (copied). */
 export const HOS_EMAIL = 'hos@whitenco.net';
+/** Sales CBE mailbox: the To address of every mobile quotation request. */
+export const SALES_CBE_EMAIL = 'sales-cbe@whitenco.net';
+
+/** Who gets a mobile quotation request: To the Sales CBE mailbox, CC HOS and the logged-in user. */
+export function quotationRecipients(senderEmail: string): { to: string; cc: string[] } {
+    return { to: SALES_CBE_EMAIL, cc: [...new Set([HOS_EMAIL, senderEmail].filter(Boolean))] };
+}
 
 /**
  * Emails a saved Draft to the HOS address, using ERP's own mail sender and
@@ -175,7 +204,7 @@ export async function emailQuotationToSales(p: {
     // source ("From White & Co" / "Direct Supplier") are in the sentence, the BO line is not repeated.
     const content =
         `<p>Dear ${p.boExecutive ? esc(p.boExecutive) : 'Sir/Madam'},</p>` +
-        `<p>Please send ${esc(brandLabel(p.brand))} ${p.typeLabel === 'Proforma' ? 'Proforma' : 'Quotation'} (${esc(p.sourceLabel)})${p.lines.length ? ' for the following item(s)' : ''}.</p>` +
+        `<p>Please send <b>${esc(brandLabel(p.brand))}</b> ${p.typeLabel === 'Proforma' ? 'Proforma' : 'Quotation'} (${esc(p.sourceLabel).replace('White &amp; Co', '<b>White &amp; Co</b>')})${p.lines.length ? ' for the following item(s)' : ''}.</p>` +
         (p.lines.length
             ? `<table border="1" cellpadding="4" style="border-collapse:collapse"><tr><th>S.No</th><th>Item</th><th>Qty</th></tr>${itemRows}</table>`
             : '') +
@@ -191,7 +220,8 @@ export async function emailQuotationToSales(p: {
     const body = {
         doctype: 'Quotation',
         name: p.name,
-        recipients: HOS_EMAIL,
+        recipients: quotationRecipients(p.senderEmail).to,
+        cc: quotationRecipients(p.senderEmail).cc.join(','),
         sender: p.senderEmail,
         sender_full_name: 'White&Co',
         subject: `${brandLabel(p.brand)} ${p.typeLabel} Request on ${date} from ${who}`,

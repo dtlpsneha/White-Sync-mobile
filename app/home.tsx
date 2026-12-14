@@ -597,11 +597,12 @@ export default function HomeScreen() {
                             {([
                                 { label: 'LEDGER PDF', sub: 'Sales & receipts, 1 April to today', icon: 'list', from: '#3A413C', to: '#1F2421', kind: 'ledger' },
                                 { label: 'OUTSTANDING PDF', sub: 'Unpaid bills', icon: 'time', from: '#F2B134', to: '#D99A14', kind: 'outstanding' },
+                                { label: 'TOTAL OUTSTANDING', sub: 'Salesperson wise, by year and month', icon: 'cash', from: '#5B95C6', to: '#3E7CB1', route: '/total-outstanding' },
                             ]).map((item, i) => (
-                                <Animated.View key={item.kind} entering={firstVisit ? enterItem(6) : undefined}>
+                                <Animated.View key={item.label} entering={firstVisit ? enterItem(6) : undefined}>
                                     <Tappable
                                         style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                                        onPress={() => router.push({ pathname: '/customer-statement', params: { kind: item.kind } } as any)}
+                                        onPress={() => router.push((item.route ?? { pathname: '/customer-statement', params: { kind: item.kind } }) as any)}
                                     >
                                         <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
                                         <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>

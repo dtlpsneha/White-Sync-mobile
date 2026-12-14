@@ -252,6 +252,26 @@ export const RISK_LEVELS: { key: RiskLevel; label: string; hex: string; rule: st
     { key: 'Warning', label: 'Heads-up', hex: '#CF9A3A', rule: '60–74 days' },
 ];
 
+/** Freight charges come out of the incentive, so every incentive amount shown is 5% less than
+ * SmartOps sends. Invoice values (sales, outstanding) are not touched. */
+const FREIGHT_DEDUCTION = 0.05;
+const lessFreight = (n: number) => Math.round(n * (1 - FREIGHT_DEDUCTION) * 100) / 100;
+const lessFreightIf = (n?: number) => (n === undefined ? undefined : lessFreight(n));
+
+const riskRow = (r: IncentiveRiskRow): IncentiveRiskRow => ({
+    ...r,
+    incentive_at_risk: lessFreight(r.incentive_at_risk),
+    se_at_risk: lessFreightIf(r.se_at_risk),
+    hos_at_risk: lessFreightIf(r.hos_at_risk),
+});
+
+const gainRow = (g: IncentiveGainRow): IncentiveGainRow => ({
+    ...g,
+    incentive_earned: lessFreight(g.incentive_earned),
+    se_incentive: lessFreight(g.se_incentive),
+    hos_incentive: lessFreight(g.hos_incentive),
+});
+
 /** Everyone's flagged invoices -- not narrowed to the caller's customers. Read-only. */
 export async function loadIncentiveRisk(fresh = false, aheadDays = 0): Promise<CreditResult<IncentiveRisk>> {
     if (fresh) await smartopsAs.post('/bff/v1/payments/refresh');
@@ -259,7 +279,20 @@ export async function loadIncentiveRisk(fresh = false, aheadDays = 0): Promise<C
     // ahead_days: 10 ... 60 look ahead (an older SmartOps ignores it and answers for today).
     const r = await smartopsAs.get<IncentiveRisk>(
         `/bff/v1/payments/incentive-risk?gain_limit=0${aheadDays > 0 ? `&ahead_days=${aheadDays}` : ''}`);
-    return r.ok ? { ok: true, data: r.data } : { ok: false, error: r.error };
+    if (!r.ok) return { ok: false, error: r.error };
+    const d = r.data;
+    return {
+        ok: true,
+        data: {
+            ...d,
+            rows: d.rows.map(riskRow),
+            gained: d.gained?.map(gainRow),
+            value_at_risk: lessFreight(d.value_at_risk),
+            value_lost: lessFreightIf(d.value_lost),
+            value_saveable: lessFreightIf(d.value_saveable),
+            value_gained: lessFreightIf(d.value_gained),
+        },
+    };
 }
 
 export interface GainPage {
@@ -283,5 +316,6 @@ export async function loadGains(
     qs.set('limit', String(f.limit ?? 50));
     qs.set('offset', String(f.offset ?? 0));
     const r = await smartopsAs.get<GainPage>(`/bff/v1/payments/incentive-gain?${qs.toString()}`);
-    return r.ok ? { ok: true, data: r.data } : { ok: false, error: r.error };
+    if (!r.ok) return { ok: false, error: r.error };
+    return { ok: true, data: { ...r.data, value_gained: lessFreight(r.data.value_gained), rows: r.data.rows.map(gainRow) } };
 }
