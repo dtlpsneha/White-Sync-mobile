@@ -8,6 +8,7 @@
  */
 
 import { smartopsAs } from '@/services/teamApi';
+import { onSessionEnd } from '@/utils/sessionCache';
 
 export type Confidence = 'strong' | 'likely' | 'weak';
 
@@ -55,6 +56,8 @@ export type ReconResult<T> = { ok: true; data: T } | { ok: false; error: string;
 
 // The last list, so a receipt opens at once.
 let last: Reconciliation | null = null;
+// Never shown to the next person who signs in on this phone.
+onSessionEnd(() => { last = null; });
 export const lastRecon = () => last;
 export const findMatch = (receipt: string) => last?.matches.find(m => m.receipt === receipt) ?? null;
 

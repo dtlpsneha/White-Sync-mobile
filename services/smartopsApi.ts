@@ -169,15 +169,19 @@ export function chatErrorMessage(err: unknown): string {
 
 /**
  * Every call carries this person's own SmartOps token (`authHeaders()` in teamApi), which
- * also sets `X-Client: mobile`. The chat routes still answer without a token, as an
- * anonymous staff caller with a shared history -- which is what happens when the sign-in
- * is refused.
+ * also sets `X-Client: mobile`. The chat routes would still answer without a token, as an
+ * anonymous staff caller with a shared history, so no call is sent without one: if the
+ * SmartOps sign-in is refused, the screen says so instead (as Team Chat already does).
  */
 async function smartopsFetch(path: string, init?: RequestInit): Promise<Response> {
+    const auth = await authHeaders();
+    if (!auth.Authorization) {
+        throw new SmartOpsApiError(401, 'Could not sign in to SmartOps. Check the connection and try again.');
+    }
     const headers: Record<string, string> = {
         // The signed-in person's own token (and X-Client: mobile), so chat history and
         // rights are theirs and never those of an earlier user of this phone.
-        ...(await authHeaders()),
+        ...auth,
         ...((init?.headers as Record<string, string>) ?? {}),
     };
     // GETs give up after 15 s; a chat send (the model thinking) after 60 s.

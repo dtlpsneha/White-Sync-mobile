@@ -13,6 +13,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { tellTeamDispatched } from '@/components/orders/dispatchPost';
 import { apiUrl } from '@/constants/config';
+import { escapeLike } from '@/services/frappeSearch';
 import { team } from '@/services/teamApi';
 import { apiGet, apiPost, apiPut } from '@/utils/api';
 import { parseFrappeError } from '@/utils/frappeError';
@@ -64,7 +65,7 @@ export const dispatchApi = {
     }),
 
     searchInvoices: (text: string) => {
-        const like = `%${text.trim()}%`;
+        const like = `%${escapeLike(text.trim())}%`;
         return list<InvoiceHit>('Sales Invoice', {
             fields: ['name', 'voucher_number', 'customer_name', 'posting_date', 'grand_total'],
             filters: [['docstatus', '=', 1], ['is_return', '=', 0]],

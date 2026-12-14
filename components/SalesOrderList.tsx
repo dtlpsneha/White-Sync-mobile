@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { apiPost } from '@/utils/api';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -78,15 +78,20 @@ export default function SalesOrderList({ filter = 'All', searchQuery = '', scrol
     // Files on each order, read from ERPNext after the list (the list call does not carry them).
     const [fileCounts, setFileCounts] = useState<Map<string, number>>(new Map());
 
-    // Fetch once; `filter`/`searchQuery` are applied client-side below, so
-    // having them here re-downloaded the whole list on every keystroke.
-    useEffect(() => {
+    const [error, setError] = useState<string | null>(null);
+    const hasData = useRef(false);
+
+    // Fetched when the screen opens and again on return (a new PO then shows), never per
+    // keystroke: `filter`/`searchQuery` are applied client-side below.
+    useFocusEffect(useCallback(() => {
         fetchSalesOrders();
-    }, []);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []));
 
     const fetchSalesOrders = async () => {
         try {
-            setLoading(true);
+            // The spinner only before the first list; a refresh keeps the list on screen.
+            if (!hasData.current) setLoading(true);
             const sessionCookies = await SecureStore.getItemAsync('session_cookies');
             const url = apiUrl('/api/method/get_sales_order_resource');
 
@@ -104,11 +109,16 @@ export default function SalesOrderList({ filter = 'All', searchQuery = '', scrol
                 });
 
                 setAllSalesOrders(deduped);
+                hasData.current = true;
+                setError(null);
                 onLoaded?.(deduped);
                 getOrderFileCounts(deduped).then(c => { if (c) setFileCounts(c); });
+            } else {
+                setError(res.status === 0 ? 'No connection. Pull down to try again.' : `Could not load the orders (${res.status}).`);
             }
-        } catch (error) {
-            console.error('Error fetching sales orders:', error);
+        } catch (e) {
+            console.error('Error fetching sales orders:', e);
+            setError('Could not load the orders.');
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -199,24 +209,25 @@ export default function SalesOrderList({ filter = 'All', searchQuery = '', scrol
         );
     }
 
-    if (salesOrders.length === 0) {
-        return (
-            <View style={styles.center}>
-                <Ionicons name="cart-outline" size={64} color={colors.surfaceVariant} />
-                <Text style={styles.emptyText}>No sales orders found</Text>
-            </View>
-        );
-    }
+    // Empty or failed: still inside the list, so pull to refresh works.
+    const empty = (
+        <View style={styles.center}>
+            <Ionicons name={error ? 'cloud-offline-outline' : 'cart-outline'} size={64} color={colors.surfaceVariant} />
+            <Text style={styles.emptyText}>{error && !allSalesOrders.length ? error : 'No sales orders found'}</Text>
+        </View>
+    );
 
     return (
         <View style={styles.container}>
             <FlatList
+                removeClippedSubviews={false}
                 data={salesOrders}
                 renderItem={renderItem}
                 keyExtractor={item => item.name}
                 scrollEnabled={scrollEnabled}
                 contentContainerStyle={styles.listContent}
                 showsVerticalScrollIndicator={false}
+                ListEmptyComponent={empty}
                 refreshControl={
                     <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchSalesOrders(); }} tintColor={colors.primary} />
                 }

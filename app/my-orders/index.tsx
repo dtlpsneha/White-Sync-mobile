@@ -52,13 +52,22 @@ export default function MyOrdersScreen() {
         setData(r.data);
     }, []);
 
+    // The filters as last asked for, so coming back reloads them without re-running per keystroke.
+    const params = useRef({ status, salesperson, query });
     useEffect(() => {
+        params.current = { status, salesperson, query };
         const h = setTimeout(() => load(status, salesperson, query), query ? 350 : 0);
         return () => clearTimeout(h);
     }, [status, salesperson, query, load]);
 
-    // Back from an invoice (ready to dispatch, an LR added): show it.
-    useFocusEffect(useCallback(() => { load(status, salesperson, query); }, [status, salesperson, query, load]));
+    // Back from an invoice (ready to dispatch, an LR added): show it. The first focus is the
+    // screen opening, which the effect above already loads.
+    const opened = useRef(false);
+    useFocusEffect(useCallback(() => {
+        if (!opened.current) { opened.current = true; return; }
+        const p = params.current;
+        load(p.status, p.salesperson, p.query);
+    }, [load]));
 
     const people = data?.salespeople ?? [];
     const everyone = people.reduce((n, p) => n + p.count, 0);

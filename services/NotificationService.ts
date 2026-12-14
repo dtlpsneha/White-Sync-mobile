@@ -58,7 +58,17 @@ export const notificationService = {
         }
     },
 
-    async setupChannels() {
+    /** Creates the channels once per app start; later calls (before every local alert) reuse it. */
+    setupChannels(): Promise<void> {
+        // A failed attempt is forgotten, so the next alert tries again.
+        if (!channelsReady) channelsReady = createChannels().catch(() => { channelsReady = null; });
+        return channelsReady;
+    },
+};
+
+let channelsReady: Promise<void> | null = null;
+
+async function createChannels(): Promise<void> {
         if (Platform.OS !== 'android') return;
 
         // Never rejects: it is called un-awaited at start-up (app/_layout.tsx), where a
@@ -111,5 +121,4 @@ export const notificationService = {
                 options: { opensAppToForeground: false },
             },
         ]).catch(e => console.log('[NotificationService] Category setup:', e));
-    },
-};
+}

@@ -124,7 +124,10 @@ export default function PriceCalculatorScreen() {
         quantity: string, 
         joint: string
     ) => {
-        calcSeq.current += 1;
+        // Any change cancels the calculation waiting to run, so a cleared form never
+        // gets a price for the old input.
+        if (debounceTimer.current) clearTimeout(debounceTimer.current);
+        const seq = ++calcSeq.current;
         setCalcFailed(false);
         if (!grade) {
             setResult(null);
@@ -149,10 +152,8 @@ export default function PriceCalculatorScreen() {
             if (isNaN(l) || l <= 0) { setCalculating(false); return setResult(null); }
         }
 
-        if (debounceTimer.current) clearTimeout(debounceTimer.current);
-
         debounceTimer.current = setTimeout(async () => {
-            const seq = ++calcSeq.current;
+            if (seq !== calcSeq.current) return;
             setCalculating(true);
             setCalcFailed(false);
             const res = await calculateBeltPrice({
@@ -172,6 +173,8 @@ export default function PriceCalculatorScreen() {
     useEffect(() => {
         triggerCalculation(selectedGrade, lengthStr, widthStr, quantityStr, jointType);
     }, [selectedGrade, lengthStr, widthStr, quantityStr, jointType, triggerCalculation]);
+    // Nothing runs after the screen is closed.
+    useEffect(() => () => { if (debounceTimer.current) clearTimeout(debounceTimer.current); }, []);
 
     const handleClearAll = () => {
         setSelectedGrade(null);
@@ -182,9 +185,10 @@ export default function PriceCalculatorScreen() {
         setResult(null);
     };
 
-    const filteredGrades = grades.filter(g => 
-        g.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-        g.grade.toLowerCase().includes(searchQuery.toLowerCase())
+    const gradeQuery = searchQuery.toLowerCase();
+    const filteredGrades = grades.filter(g =>
+        (g.name || '').toLowerCase().includes(gradeQuery) ||
+        (g.grade || '').toLowerCase().includes(gradeQuery)
     );
 
     const showLength = selectedGrade?.uom === 'Sq. Mtr.' || selectedGrade?.uom === 'Metre';

@@ -51,9 +51,9 @@ export default function TotalOutstandingScreen() {
     const [month, setMonth] = useState(ALL);
     const [picking, setPicking] = useState<Picking>(null);
 
-    const load = useCallback(async () => {
+    const load = useCallback(async (fresh = false) => {
         try {
-            const d = await loadOutstanding();
+            const d = await loadOutstanding(fresh);
             setData(d);
             setError(null);
         } catch (e: any) {
@@ -242,7 +242,7 @@ export default function TotalOutstandingScreen() {
 
     const refresh = (
         <RefreshControl refreshing={refreshing} tintColor={colors.primary}
-            onRefresh={() => { setRefreshing(true); load(); }} />
+            onRefresh={() => { setRefreshing(true); load(true); }} />
     );
     const empty = <Text style={[styles.note, styles.empty, { color: colors.textSecondary }]}>Nothing outstanding here.</Text>;
 
@@ -292,7 +292,7 @@ export default function TotalOutstandingScreen() {
                 {error ? (
                     <View style={styles.state}>
                         <Text style={[styles.note, { color: colors.danger }]}>{error}</Text>
-                        <TouchableOpacity onPress={load}>
+                        <TouchableOpacity onPress={() => load(true)}>
                             <Text style={{ color: colors.primary, fontWeight: '800' }}>Retry</Text>
                         </TouchableOpacity>
                     </View>

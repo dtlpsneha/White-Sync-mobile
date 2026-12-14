@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { AppState } from 'react-native';
@@ -89,18 +89,31 @@ async function registerTokenWithServer(token: string): Promise<boolean> {
  * restarted.
  */
 export async function registerPushTokenForCurrentUser(): Promise<boolean> {
+    registered = null; // a sign-in always tells the server, even if the token is the same
+    return registerIfNeeded();
+}
+
+/** The token and session last given to the server in this app run. */
+let registered: string | null = null;
+
+/** Gives the server this device's token once per session (and again if the token changes). */
+async function registerIfNeeded(): Promise<boolean> {
+    // No session (the login screen): there is no one to register for, so no token is fetched.
+    const session = await SecureStore.getItemAsync('session_cookies');
+    if (!session) return false;
     const token = await registerForPushNotificationsAsync();
     if (!token) return false;
-    return registerTokenWithServer(token);
+    const key = `${session}|${token}`;
+    if (registered === key) return true;
+    const sent = await registerTokenWithServer(token);
+    if (sent) registered = key;
+    return sent;
 }
 
 export const usePushNotifications = () => {
     const { markAsRead } = useNotifications();
     const markReadRef = useRef(markAsRead);
     markReadRef.current = markAsRead;
-    const [expoPushToken, setExpoPushToken] = useState<string | undefined>(undefined);
-    const [notification, setNotification] = useState<Notifications.Notification | undefined>(undefined);
-    const notificationListener = useRef<Notifications.Subscription | undefined>(undefined);
     const router = useRouter();
     const responseListener = useRef<Notifications.Subscription | undefined>(undefined);
 
@@ -108,45 +121,18 @@ export const usePushNotifications = () => {
         notificationService.setupChannels();
 
         let cancelled = false;
-        let registeredWithServer = false;
-        // Expo Go cannot have a push token at all, so there is nothing to retry: without this
-        // the loop below asked every 5 seconds for two minutes and logged "skipping" each time.
+        // Expo Go cannot have a push token at all, so there is nothing to register.
         const noRemotePush = isRunningInExpoGo();
-        if (noRemotePush) console.log('[usePushNotifications] Running in Expo Go, no remote push');
 
+        // At start and on each return to the app: registered once per session (a sign-in
+        // registers through registerPushTokenForCurrentUser), so a return to the app does
+        // not ask Expo and the server again each time; a failed try is retried on the next.
         const registerAndSend = () => {
-            if (noRemotePush) return;
-            registerForPushNotificationsAsync().then(token => {
-                if (cancelled || !token) return;
-                setExpoPushToken(token);
-                registerTokenWithServer(token).then(sent => {
-                    if (sent) registeredWithServer = true;
-                });
-            });
+            if (!noRemotePush) registerIfNeeded().catch(() => undefined);
         };
-
         registerAndSend();
-
-        // Poll briefly after mount until the token is saved server-side,
-        // covering the gap where the user logs in during the same cold start.
-        // Capped at 2 minutes; the AppState listener catches later foregrounds.
-        let retryCount = 0;
-        const MAX_RETRIES = 24;
-        const retryInterval = setInterval(() => {
-            retryCount += 1;
-            if (registeredWithServer || retryCount >= MAX_RETRIES) {
-                clearInterval(retryInterval);
-                return;
-            }
-            registerAndSend();
-        }, 5000);
-
         const appStateSub = AppState.addEventListener('change', state => {
             if (state === 'active') registerAndSend();
-        });
-
-        notificationListener.current = Notifications.addNotificationReceivedListener(notification => {
-            setNotification(notification);
         });
 
         // Tapping a notification opens its quotation, or its Team job. The same response can
@@ -174,13 +160,10 @@ export const usePushNotifications = () => {
 
         return () => {
             cancelled = true;
-            clearInterval(retryInterval);
             appStateSub.remove();
-            notificationListener.current?.remove();
             responseListener.current?.remove();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    return { expoPushToken, notification };
 };

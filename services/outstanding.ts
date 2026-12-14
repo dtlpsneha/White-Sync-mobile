@@ -7,6 +7,7 @@
 
 import { listDocs, loadExecutiveMap, normKey } from '@/services/tallyData';
 import { getOwnRestrictedExecutiveName } from '@/services/dailySalesReportApi';
+import { onSessionEnd } from '@/utils/sessionCache';
 
 export const UNASSIGNED = 'Unassigned';
 
@@ -37,13 +38,21 @@ export interface Outstanding {
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export async function loadOutstanding(): Promise<Outstanding> {
-    const [notes, customers, executives, ownName] = await Promise.all([
+// The last figures read, kept for this sign-in so reopening the screen is instant.
+// Pull to refresh reads ERP again.
+let cached: Outstanding | null = null;
+onSessionEnd(() => { cached = null; });
+
+export async function loadOutstanding(fresh = false): Promise<Outstanding> {
+    if (cached && !fresh) return cached;
+    // The Customer list is read once and used for both names and salespeople. If it cannot
+    // be read the screen shows an error, rather than every customer as "Unassigned".
+    const [notes, customers, ownName] = await Promise.all([
         listDocs('Note', ['content', 'modified'], [['title', '=', 'Tally Customer Bills']]),
-        listDocs('Customer', ['name', 'customer_name']).catch(() => [] as any[]),
-        loadExecutiveMap(),
+        listDocs('Customer', ['name', 'customer_name', 'sales_executive', 'disabled']),
         getOwnRestrictedExecutiveName(),
     ]);
+    const executives = await loadExecutiveMap(customers);
     if (!notes[0]?.content) throw new Error('The Tally pending bills are not in ERP, or this login cannot read them.');
     const records: Record<string, any> = JSON.parse(notes[0].content);
 
@@ -67,7 +76,8 @@ export async function loadOutstanding(): Promise<Outstanding> {
     // A salesperson is given their own customers only; one with no match sees none, never all.
     if (ownName) rows = rows.filter(r => normKey(r.salesperson) === normKey(ownName));
 
-    return { asOf: String(notes[0].modified || '').slice(0, 10), ownName, rows };
+    cached = { asOf: String(notes[0].modified || '').slice(0, 10), ownName, rows };
+    return cached;
 }
 
 /** Indian financial year of a date: 2026-05-10 → '2026-27'. */

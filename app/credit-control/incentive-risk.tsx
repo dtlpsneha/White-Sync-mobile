@@ -35,7 +35,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
@@ -376,8 +376,11 @@ export default function IncentiveRiskScreen() {
         if (router.canGoBack()) router.back(); else router.replace('/home' as any);
     };
 
+    // Only while this screen is in front: a customer page opened on top handles its own back.
+    const navigation = useNavigation();
     useEffect(() => {
         const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (!navigation.isFocused()) return false;
             if (invoiceModalOpen) { setInvoiceModalOpen(false); return true; }
             if (dateModalOpen) { setDateModalOpen(false); return true; }
             if (filtersOpen) { setFiltersOpen(false); return true; }
@@ -386,7 +389,7 @@ export default function IncentiveRiskScreen() {
             return false;
         });
         return () => sub.remove();
-    }, [invoiceModalOpen, dateModalOpen, filtersOpen, listOpen, closeList, extra]);
+    }, [invoiceModalOpen, dateModalOpen, filtersOpen, listOpen, closeList, extra, navigation]);
 
     const clear = () => { setQuery(''); setLevel('All'); setPerson('All'); setSoon(false); setFromDate(null); setToDate(null); setSelectedInvoices([]); };
     const openCustomer = (name: string) =>
@@ -1004,6 +1007,7 @@ export default function IncentiveRiskScreen() {
                     sections={groups}
                     keyExtractor={r => r.id}
                     stickySectionHeadersEnabled
+                    removeClippedSubviews={false}
                     keyboardShouldPersistTaps="handled"
                     contentContainerStyle={styles.list}
                     refreshControl={refresh}

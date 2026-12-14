@@ -11,7 +11,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { dmy } from '@/components/orders/format';
-import { CUT_OFF, GainRow, LevelBar, ORDER, RiskRow, callCustomer, daysLeftText, levelOf, money, summarise } from '@/components/credit/IncentiveRiskParts';
+import { CUT_OFF, GainRow, LevelBar, ORDER, RiskRow, callCustomer, daysLeftText, invoiceCount, levelOf, money, summarise } from '@/components/credit/IncentiveRiskParts';
 import { BandStats } from '@/components/ui/Midnight';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Colors, Radius, Shadow, toneFor } from '@/constants/theme';
@@ -47,11 +47,14 @@ export default function IncentiveRiskCustomerScreen() {
 
     // Invoices this customer paid in time, newest first; the server narrows them to the customer.
     const [gainPage, setGainPage] = useState<GainPage | null>(null);
+    const [gainFailed, setGainFailed] = useState(false);
     useFocusEffect(useCallback(() => {
         if (!name) return;
-        // A failed read counts as "none" so the page never waits on it forever.
-        loadGains({ customer: name, limit: 100 }).then(r => setGainPage(
-            r.ok ? r.data : { invoices: 0, value_gained: 0, offset: 0, rows: [], has_more: false }));
+        // A failed read shows "—" for Earned (not ₹0) and no list, so the page never waits on it.
+        loadGains({ customer: name, limit: 100 }).then(r => {
+            setGainFailed(!r.ok);
+            setGainPage(r.ok ? r.data : { invoices: 0, value_gained: 0, offset: 0, rows: [], has_more: false });
+        });
     }, [name]));
     const gains = gainPage?.rows ?? [];
     const valueGained = gainPage?.value_gained ?? 0;
@@ -96,8 +99,8 @@ export default function IncentiveRiskCustomerScreen() {
             >
                 <BandStats items={[
                     { label: 'Can still earn', value: data ? money(s.atRisk - s.atRiskBy.Lost) : '—', color: '#8FD3B6', flex: 1.4 },
-                    { label: 'Earned', value: data ? money(valueGained) : '—', color: '#8FD3B6', flex: 1.2 },
-                    { label: 'Invoices', value: data ? String(mine.length) : '—' },
+                    { label: 'Earned', value: data && gainPage && !gainFailed ? money(valueGained) : '—', color: '#8FD3B6', flex: 1.2 },
+                    { label: 'Invoices', value: data ? String(invoiceCount(mine)) : '—' },
                     { label: 'Missed', value: data ? money(s.atRiskBy.Lost) : '—', color: '#D9AEB5', flex: 1.2 },
                 ]} />
             </ScreenHeader>

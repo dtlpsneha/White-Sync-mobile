@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
     StyleSheet,
     Text,
@@ -13,7 +13,7 @@ import {
     Alert,
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
-import { clearSessionCaches } from '@/utils/sessionCache';
+import { signOut, toLogin } from '@/utils/signOut';
 import { resetSessionExpired } from '@/utils/api';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,6 +29,14 @@ import { apiUrl } from '@/constants/config';
 import { registerPushTokenForCurrentUser } from '@/hooks/usePushNotifications';
 import { ensureDevicePermissions } from '../services/DevicePermissions';
 
+/** Keeps what ERPNext says about the person signed in. */
+async function saveProfile(profile: any, email: string) {
+    await SecureStore.setItemAsync('is_manager', profile.is_manager ? 'true' : 'false');
+    await SecureStore.setItemAsync('show_all_quotes', profile.show_all_quotes ? 'true' : 'false');
+    const id = String(profile.user_id || email || '').trim().toLowerCase();
+    if (id) await SecureStore.setItemAsync('user_id', id);
+}
+
 export default function LoginScreen() {
     const router = useRouter();
     const colorScheme = useColorScheme();
@@ -41,104 +49,88 @@ export default function LoginScreen() {
         checkSession();
     }, []);
 
+    // A saved session opens Home straight away; it is checked behind Home. With no
+    // signal the session is kept (the old check signed the person out when offline).
     const checkSession = async () => {
+        const session = await SecureStore.getItemAsync('session_cookies').catch(() => null);
+        if (!session) return;
+        router.replace('/home');
         try {
-            const session = await SecureStore.getItemAsync('session_cookies');
-            if (session) {
-                console.log('[LoginScreen] Verifying active session...');
-                // Try to fetch profile to verify session is still valid on the new server
-                const res = await apiPost(apiUrl('/api/method/get_user_profile'), {}, session);
-
-                if (res.ok) {
-                    const data: any = res.data;
-                    if (data && data.message && data.message.success) {
-                        console.log('[LoginScreen] Session valid, routing to home');
-                        router.replace('/home');
-                        return;
-                    }
-                }
-
-                // If not ok or success=false, clear and stay on login
-                console.log('[LoginScreen] Session invalid or expired, clearing...');
-                await SecureStore.deleteItemAsync('session_cookies');
+            const res = await apiPost(apiUrl('/api/method/get_user_profile'), {}, session);
+            const profile: any = (res.data as any)?.message;
+            if (res.ok && profile?.success) {
+                await saveProfile(profile, '');
+            } else if (res.ok) {
+                // ERPNext answered but does not know this session: sign out properly.
+                await signOut(false);
+                toLogin(router);
             }
-        } catch (error) {
-            console.error('[LoginScreen] Session check error:', error);
-            // In case of network error during check, we stay on login screen
-        }
+            // 401 and an expired-session 403 are handled by the app's session handler;
+            // a network failure (status 0) keeps the session.
+        } catch { /* keep the session */ }
     };
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
+    // Checked and set at once, so a double tap cannot sign in twice.
+    const busy = useRef(false);
+    const [signingIn, setSigningIn] = useState(false);
 
     const handleLogin = async () => {
+        if (busy.current) return;
+        busy.current = true;
+        setSigningIn(true);
         try {
             const trimmedEmail = email.trim();
             const trimmedPassword = password.trim();
-
-            console.log('[Login] Attempting login for:', trimmedEmail);
 
             const loginData = new URLSearchParams();
             loginData.append('usr', trimmedEmail);
             loginData.append('pwd', trimmedPassword);
 
-            // Directly using apiPost which now handles URLSearchParams
             const res = await apiPost(apiUrl('/api/method/login'), loginData);
-            const data: any = res.data;
-            console.log('[Login] Response:', data);
+            const data: any = res.data || {};
+
+            if (res.status === 0) {
+                Alert.alert('Connection Failed', 'The server is unreachable. Check your internet.');
+                return;
+            }
 
             if (res.ok && data.message === 'Logged In') {
+                // Nothing kept for the previous person on this phone survives a new sign-in.
+                await signOut(false);
+                resetSessionExpired();
+
                 const setCookieHeader = res.headers['set-cookie'];
                 // Normalised `sid=...` value to send back as a Cookie header.
                 let sessionCookie = '';
-
                 if (setCookieHeader) {
                     const sidMatch = setCookieHeader.match(/(?:^|;)\s*sid=([^;]+)/);
-                    if (sidMatch) {
-                        sessionCookie = `sid=${sidMatch[1].trim()}`;
-                        await SecureStore.setItemAsync('session_cookies', sessionCookie);
-                        // A new sign-in never sees what was kept for the previous person.
-                        clearSessionCaches();
-                        resetSessionExpired();
-                        console.log('[Login] sid cookie stored successfully');
-                    } else {
-                        console.warn('[Login] sid cookie not found in header, storing truncated header');
-                        sessionCookie = setCookieHeader.substring(0, 1000);
-                        await SecureStore.setItemAsync('session_cookies', sessionCookie);
-                        // A new sign-in never sees what was kept for the previous person.
-                        clearSessionCaches();
-                        resetSessionExpired();
-                    }
+                    sessionCookie = sidMatch ? `sid=${sidMatch[1].trim()}` : setCookieHeader.substring(0, 1000);
+                    await SecureStore.setItemAsync('session_cookies', sessionCookie);
                 }
-
                 if (data.full_name) {
                     await SecureStore.setItemAsync('user_name', data.full_name);
                 }
+                // Always known, even if the profile call below fails, so restrictions apply.
+                await SecureStore.setItemAsync('user_id', trimmedEmail.toLowerCase());
 
-                // Fetch User Profile
                 try {
-                    // Send the parsed `sid=...` value, not the raw Set-Cookie
-                    // header — that still carries Path/HttpOnly/Expires
-                    // attributes and is not a valid Cookie request header.
+                    // Send the parsed `sid=...` value, not the raw Set-Cookie header.
                     const profileRes = await apiPost(apiUrl('/api/method/get_user_profile'), {}, sessionCookie);
-                    const profileData: any = profileRes.data;
-                    if (profileRes.ok && profileData && profileData.message && profileData.message.success) {
-                        const { is_manager, show_all_quotes, user_id } = profileData.message;
-                        await SecureStore.setItemAsync('is_manager', is_manager ? 'true' : 'false');
-                        await SecureStore.setItemAsync('show_all_quotes', show_all_quotes ? 'true' : 'false');
-                        await SecureStore.setItemAsync('user_id', user_id || trimmedEmail);
-                    }
+                    const profile: any = (profileRes.data as any)?.message;
+                    if (profileRes.ok && profile?.success) await saveProfile(profile, trimmedEmail);
                 } catch (pe) {
                     console.error('[Login] Profile fetch error:', pe);
                 }
 
-                // Bind this device's push token to the user who just logged in, so a
-                // user switch doesn't leave the server with a stale token.
-                await registerPushTokenForCurrentUser();
-                await ensureDevicePermissions();
-
                 Alert.alert('Success', `Welcome, ${data.full_name || 'User'}!`);
                 router.replace('/home');
+                // Bind this device's push token to this user, then walk through the device
+                // permissions — after Home is open, so sign-in does not wait on them.
+                registerPushTokenForCurrentUser()
+                    .catch(() => undefined)
+                    .finally(() => { ensureDevicePermissions().catch(() => undefined); });
             } else {
                 let errorMsg = 'Invalid Credentials';
                 if (data.message) {
@@ -150,12 +142,10 @@ export default function LoginScreen() {
             }
         } catch (error) {
             console.error('[Login] Error:', error);
-            const errorMessage = error instanceof Error ? error.message : String(error);
-            if (errorMessage.includes('Failed to fetch')) {
-                Alert.alert('Connection Failed', 'The server is unreachable. Check your internet.');
-            } else {
-                Alert.alert('Error', errorMessage);
-            }
+            Alert.alert('Error', error instanceof Error ? error.message : String(error));
+        } finally {
+            busy.current = false;
+            setSigningIn(false);
         }
     };
 
@@ -233,7 +223,7 @@ export default function LoginScreen() {
                                 <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
                             </View>
 
-                            <TouchableOpacity style={styles.loginButton} onPress={handleLogin} activeOpacity={0.8}>
+                            <TouchableOpacity style={[styles.loginButton, signingIn && { opacity: 0.6 }]} onPress={handleLogin} disabled={signingIn} activeOpacity={0.8}>
                                 <Text style={styles.loginButtonText}>Sign in</Text>
                                 <Ionicons name="arrow-forward" size={20} color="#FFF" style={{ marginLeft: 8 }} />
                             </TouchableOpacity>

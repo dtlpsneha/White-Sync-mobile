@@ -65,12 +65,17 @@ const failure = (error: string): { ok: false; error: string; data: [] } =>
  * Escape the SQL LIKE wildcards `%` and `_` so a user typing them searches for
  * the literal character instead of silently widening the match.
  */
-const escapeLike = (value: string) => value.replace(/[\\%_]/g, c => `\\${c}`);
+/** A typed % or _ is searched for as itself, not as a wildcard. */
+export const escapeLike = (value: string) => value.replace(/[\\%_]/g, c => `\\${c}`);
 
 const session = () => SecureStore.getItemAsync('session_cookies');
 
-/** Search customers by customer name OR customer ID. */
-export async function searchCustomers(query: string): Promise<SearchResult<Customer>> {
+/**
+ * Search customers by customer name OR customer ID. At most `limit` matches (by name), which
+ * is all a pick list can show; 2 typed letters used to download hundreds. 0 means all, for a
+ * caller that narrows the matches further on the phone.
+ */
+export async function searchCustomers(query: string, limit = 50): Promise<SearchResult<Customer>> {
     const trimmed = query.trim();
     if (!trimmed) return { ok: true, data: [] };
 
@@ -86,7 +91,8 @@ export async function searchCustomers(query: string): Promise<SearchResult<Custo
         const res = await apiGet(apiUrl(
             `/api/resource/Customer?fields=${encodeURIComponent(JSON.stringify(fields))}` +
             `&filters=${encodeURIComponent(filters)}` +
-            `&or_filters=${encodeURIComponent(orFilters)}&limit_page_length=0`
+            `&or_filters=${encodeURIComponent(orFilters)}` +
+            `&order_by=${encodeURIComponent('customer_name asc')}&limit_page_length=${limit}`
         ), await session());
 
         if (!res.ok) return failure(`Server error (${res.status}). Please try again.`);

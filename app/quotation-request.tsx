@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
-import { Stack, useRouter } from 'expo-router';
+import { ActivityIndicator, Alert, BackHandler, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -51,6 +51,8 @@ export default function QuotationRequestScreen() {
     const [newCustomer, setNewCustomer] = useState('');
     const [notes, setNotes] = useState('');
     const [saving, setSaving] = useState(false);
+    // Checked and set at once, so a double tap cannot save twice.
+    const busy = useRef(false);
     const [saveResult, setSaveResult] = useState<SaveResult | null>(null);
     // Each chosen brand's items, read once so the search does not wait for ERP on every letter.
     const [catalogue, setCatalogue] = useState<Record<string, BrandItems>>({});
@@ -72,11 +74,13 @@ export default function QuotationRequestScreen() {
     useEffect(() => {
         const q = customerQuery.trim();
         if (q.length < 2 || customer) { setCustomerResults([]); return; }
+        // A slower reply for an older query must not replace the newer one.
+        let cancelled = false;
         const h = setTimeout(async () => {
             const r = await searchCustomers(q);
-            setCustomerResults(r.ok ? r.data : []);
+            if (!cancelled) setCustomerResults(r.ok ? r.data : []);
         }, 300);
-        return () => clearTimeout(h);
+        return () => { cancelled = true; clearTimeout(h); };
     }, [customerQuery, customer]);
 
     const patchLine = (key: number, patch: Partial<Line>) =>
@@ -105,6 +109,18 @@ export default function QuotationRequestScreen() {
         else if (boExecutive) setBoExecutive(null);
         else router.back();
     };
+    // Android back steps back through the form too, instead of dropping everything entered.
+    useFocusEffect(useCallback(() => {
+        const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (!type && !brand && !source && !boExecutive) return false;
+            if (type) setType(null);
+            else if (brand) setBrand(null);
+            else if (source) setSource(null);
+            else setBoExecutive(null);
+            return true;
+        });
+        return () => sub.remove();
+    }, [type, brand, source, boExecutive]));
 
     const save = async () => {
         const newName = newCustomer.trim();
@@ -120,6 +136,8 @@ export default function QuotationRequestScreen() {
             Alert.alert('Quantity', 'Enter a quantity greater than zero for every item.');
             return;
         }
+        if (busy.current) return;
+        busy.current = true;
         setSaving(true);
         try {
             // Lines with no item are left out; a request can be saved with no items.
@@ -188,6 +206,7 @@ export default function QuotationRequestScreen() {
         } catch (e: any) {
             Alert.alert('Not saved', e?.message || 'ERP did not accept the request.');
         } finally {
+            busy.current = false;
             setSaving(false);
         }
     };

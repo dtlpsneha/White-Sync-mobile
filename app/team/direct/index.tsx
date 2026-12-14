@@ -20,7 +20,8 @@ import { checkDirect } from '@/services/directAlerts';
 import { DirectConversation, People, Person, shortTime, team } from '@/services/teamApi';
 import { onSessionEnd } from '@/utils/sessionCache';
 
-const POLL_MS = 6000;
+// Coming back to the app refreshes at once, so a slower check costs little.
+const POLL_MS = 15000;
 
 export default function DirectListScreen() {
     const router = useRouter();

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -115,16 +115,21 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
     // so typing does not trigger a refetch.
     const [allQuotations, setAllQuotations] = useState<Quotation[]>([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [refreshing, setRefreshing] = useState(false);
+    const hasData = useRef(false);
 
-    // Fetch once. `filter` and `searchQuery` are applied client-side below —
-    // having them here meant every keystroke re-downloaded the whole list.
-    useEffect(() => {
+    // Fetched when the screen opens and again when you come back to it (after approving a
+    // quote, say), never per keystroke: `filter` and `searchQuery` are applied below.
+    useFocusEffect(useCallback(() => {
         fetchQuotations();
-    }, []);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []));
 
     const fetchQuotations = async () => {
         try {
-            setLoading(true);
+            // The spinner only before the first list; a refresh keeps the list on screen.
+            if (!hasData.current) setLoading(true);
             const sessionCookies = await SecureStore.getItemAsync('session_cookies');
             const url = apiUrl('/api/method/get_quote_resource');
             const res = await apiPost(url, {}, sessionCookies);
@@ -146,6 +151,8 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
                 });
 
                 setAllQuotations(deduped);
+                hasData.current = true;
+                setError(null);
                 onLoaded?.(deduped);
 
                 if (onStatesLoaded) {
@@ -157,14 +164,16 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
                     onStatesLoaded(states);
                 }
             } else {
-                console.warn('Failed to fetch quotations', data);
-                setAllQuotations([]);
+                console.warn('Failed to fetch quotations', res.status);
+                // Keep what is on screen; say the refresh failed rather than show "none".
+                setError(res.status === 0 ? 'No connection. Pull down or tap Retry.' : `Could not load the quotations (${res.status}).`);
             }
-        } catch (error) {
-            console.error('Error fetching quotations:', error);
-            setAllQuotations([]);
+        } catch (e) {
+            console.error('Error fetching quotations:', e);
+            setError('Could not load the quotations.');
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
     };
 
@@ -311,6 +320,18 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
         );
     }
 
+    if (error && !allQuotations.length) {
+        return (
+            <View style={styles.center}>
+                <Ionicons name="cloud-offline-outline" size={56} color={colors.surfaceVariant} />
+                <Text style={styles.emptyText}>{error}</Text>
+                <TouchableOpacity onPress={fetchQuotations} accessibilityRole="button">
+                    <Text style={{ color: colors.primary, fontWeight: '800', marginTop: 10 }}>Retry</Text>
+                </TouchableOpacity>
+            </View>
+        );
+    }
+
     if (quotations.length === 0) {
         return (
             <View style={styles.center}>
@@ -333,7 +354,11 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
                     initialNumToRender={8}
                     maxToRenderPerBatch={8}
                     windowSize={7}
-                    removeClippedSubviews
+                    removeClippedSubviews={false}
+                    refreshControl={
+                        <RefreshControl refreshing={refreshing} tintColor={colors.primary}
+                            onRefresh={() => { setRefreshing(true); fetchQuotations(); }} />
+                    }
                 />
             ) : (
                 <View style={styles.listContent}>

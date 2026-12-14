@@ -59,21 +59,32 @@ export default function DocumentsScreen() {
 
     useEffect(() => { team.documentTypes().then(setTypes); }, []);
 
+    // The filters as last asked for (used when coming back to the screen).
+    const params = useRef({ filter, query });
     // Typing waits a moment before searching; a filter tap searches at once.
     useEffect(() => {
+        params.current = { filter, query };
         const h = setTimeout(() => load(filter, query), query ? 350 : 0);
         return () => clearTimeout(h);
     }, [filter, query, load]);
 
-    // Coming back from a conversation: what was filed there shows here.
-    useFocusEffect(useCallback(() => { load(filter, query); }, [filter, query, load]));
+    // Coming back from a conversation: what was filed there shows here. The first focus is
+    // the screen opening, which the effect above already loads; later ones use the latest
+    // filter without re-running on every keystroke.
+    const opened = useRef(false);
+    useFocusEffect(useCallback(() => {
+        if (!opened.current) { opened.current = true; return; }
+        load(params.current.filter, params.current.query);
+    }, [load]));
 
     const loadMore = async () => {
         if (!next || loadingMore) return;
+        // A page asked under the old filter or search must not join the new list.
+        const mine = asked.current;
         setLoadingMore(true);
         const r = await team.files({ type: filter, q: query, before: next });
         setLoadingMore(false);
-        if (!r.ok) return;
+        if (!r.ok || mine !== asked.current) return;
         setFiles(prev => [...prev, ...r.data.files.filter(f => !prev.some(p => p.job_id === f.job_id && p.reply_id === f.reply_id))]);
         setNext(r.data.next_before ?? null);
     };

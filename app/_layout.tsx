@@ -2,9 +2,13 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationProvider, useRouter } from 'expo-router';
 import { useEffect } from 'react';
 import { setSessionExpiredHandler } from '@/utils/api';
-import { signOut } from '@/utils/signOut';
+import { signOut, toLogin } from '@/utils/signOut';
 import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
+
+// Debug lines are for development: in the installed app they only cost time (warnings and
+// errors still go through).
+if (!__DEV__) console.log = () => {};
 
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { NotificationsProvider } from '@/context/NotificationsContext';
@@ -37,7 +41,7 @@ function RootLayoutContent() {
   // go to login once, instead of each screen showing "Server error (401)".
   useEffect(() => {
     setSessionExpiredHandler(() => {
-      signOut(false).finally(() => router.replace('/'));
+      signOut(false).finally(() => toLogin(router));
     });
     return () => setSessionExpiredHandler(null);
   }, [router]);

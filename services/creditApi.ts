@@ -8,6 +8,7 @@
  */
 
 import { smartopsAs } from '@/services/teamApi';
+import { onSessionEnd } from '@/utils/sessionCache';
 
 export interface FollowUpState {
     last_contact_at: string | null;
@@ -128,6 +129,8 @@ export type CreditResult<T> = { ok: true; data: T } | { ok: false; error: string
 
 // The last list, so a customer's page opens at once with its figures.
 let last: Credit | null = null;
+// Never shown to the next person who signs in on this phone.
+onSessionEnd(() => { last = null; });
 export const lastCredit = () => last;
 
 export async function loadCredit(fresh = false): Promise<CreditResult<Credit>> {

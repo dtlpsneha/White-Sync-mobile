@@ -217,7 +217,6 @@ export default function MaintenanceDetailScreen() {
                 console.warn('[MaintenanceDetail] No data found in response:', res.data);
                 throw new Error('Record not found on server');
             }
-            console.log('[MaintenanceDetail] Loaded Record Data:', v);
 
             // Deduplicate purposes logic
             const rawPurposes = (v.purposes && Array.isArray(v.purposes)) ? v.purposes : [];

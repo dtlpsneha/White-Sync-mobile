@@ -48,7 +48,9 @@ export default function MaintenanceScreen() {
     // ERP decides which visits this login may read.
     const loadErpVisits = useCallback(async () => {
         try {
-            const rows: ErpVisit[] = await listDocs('Maintenance Visit', ['*']);
+            // Only the fields the cards show, not every field of every visit.
+            const rows: ErpVisit[] = await listDocs('Maintenance Visit', ['name', 'mntc_date', 'creation', 'customer_name',
+                'completion_status', 'maintenance_type', 'customer_planned', 'custom_new_customer', 'along_with']);
             const when = (v: ErpVisit) => `${v.mntc_date || ''} ${v.creation || ''}`;
             setErpVisits(rows.sort((a, b) => when(b).localeCompare(when(a))));
             setErpError(null);
