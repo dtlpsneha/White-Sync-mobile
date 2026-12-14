@@ -194,7 +194,7 @@ export async function emailQuotationToSales(p: {
         recipients: HOS_EMAIL,
         sender: p.senderEmail,
         sender_full_name: 'White&Co',
-        subject: `${brandLabel(p.brand)} ${p.typeLabel} Request ${p.requestNo} (${p.sourceLabel}) on ${date} from ${p.senderName || p.senderEmail}`,
+        subject: `${brandLabel(p.brand)} ${p.typeLabel} Request on ${date} from ${who}`,
         content,
         communication_medium: 'Email',
         send_email: 1,
