@@ -9,6 +9,7 @@ import { Colors, Radius, Shadow } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Customer, searchCustomers } from '@/services/frappeSearch';
 import {
+    BO_EXECUTIVES,
     REQUEST_BRANDS,
     RequestItem,
     RequestType,
@@ -32,6 +33,7 @@ export default function QuotationRequestScreen() {
     const [source, setSource] = useState<'white' | 'direct' | null>(null);
     const [type, setType] = useState<RequestType | null>(null);
     const [brand, setBrand] = useState<string | null>(null);
+    const [boExecutive, setBoExecutive] = useState<string | null>(null);
     const [customer, setCustomer] = useState<Customer | null>(null);
     const [customerQuery, setCustomerQuery] = useState('');
     const [customerResults, setCustomerResults] = useState<Customer[]>([]);
@@ -75,6 +77,7 @@ export default function QuotationRequestScreen() {
         if (type) setType(null);
         else if (brand) setBrand(null);
         else if (source) setSource(null);
+        else if (boExecutive) setBoExecutive(null);
         else router.back();
     };
 
@@ -82,6 +85,10 @@ export default function QuotationRequestScreen() {
         const newName = newCustomer.trim();
         if (!type || !brand || (!customer && newName.length < 2)) {
             Alert.alert('Missing details', 'Choose the customer, or type the new customer\'s name.');
+            return;
+        }
+        if (!boExecutive) {
+            Alert.alert('BO Executive', 'Choose the BO Executive for this request.');
             return;
         }
         if (lines.some(l => l.item && !(Number(l.qty) > 0))) {
@@ -104,6 +111,7 @@ export default function QuotationRequestScreen() {
                 // The logged-in user is the quotation approver.
                 approverEmail: senderEmail || undefined,
                 specialInstructions: specialInstructions.trim() || undefined,
+                boExecutive: boExecutive || undefined,
             });
             // The draft is saved; now email it to the HOS address from the logged-in user's address.
             const senderName = (await SecureStore.getItemAsync('user_name')) || '';
@@ -130,6 +138,7 @@ export default function QuotationRequestScreen() {
                         sourceLabel: source === 'direct' ? 'Direct Supplier' : 'From White & Co',
                         specialInstructions: specialInstructions.trim() || undefined,
                         notes: notes.trim() || undefined,
+                        boExecutive: boExecutive || undefined,
                     });
                     mailNote = 'Emailed to hos@whitenco.net.';
                 } catch (e: any) {
@@ -147,11 +156,11 @@ export default function QuotationRequestScreen() {
     const field = [styles.input, { color: colors.text, backgroundColor: colors.background, borderColor: colors.border }];
     const label = [styles.label, { color: colors.textSecondary }];
 
-    const step = !source ? 1 : !brand ? 2 : !type ? 3 : 4;
+    const step = !boExecutive ? 1 : !source ? 2 : !brand ? 3 : !type ? 4 : 5;
     const sourceLabel = source === 'direct' ? 'Direct Supplier' : 'White & Co';
     const typeLabel = type === 'quotation' ? 'Quotation' : 'Proforma';
-    const chosen = [source && sourceLabel, brand, type && typeLabel].filter(Boolean) as string[];
-    const stepHint = ['Choose a source', 'Choose a brand', 'Quotation or Proforma', 'Customer and items'][step - 1];
+    const chosen = [boExecutive, source && sourceLabel, brand, type && typeLabel].filter(Boolean) as string[];
+    const stepHint = ['Choose the BO Executive', 'Choose a source', 'Choose a brand', 'Quotation or Proforma', 'Customer and items'][step - 1];
 
     /** A big tappable option: ink tile, title, one line under it, chevron. */
     const option = (key: string, icon: any, title: string, sub: string, onPress: () => void, tint?: string) => (
@@ -173,12 +182,17 @@ export default function QuotationRequestScreen() {
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
             <Stack.Screen options={{ headerShown: false }} />
-            <ScreenHeader title="Quotation / Proforma" subtitle={`Step ${step} of 4 · ${stepHint}`} align="left" onBack={onBack}>
-                <StepTracker steps={['Source', 'Brand', 'Type', 'Details']} current={step} />
+            <ScreenHeader title="Quotation / Proforma" subtitle={`Step ${step} of 5 · ${stepHint}`} align="left" onBack={onBack}>
+                <StepTracker steps={['Executive', 'Source', 'Brand', 'Type', 'Details']} current={step} />
                 {chosen.length ? <BandChips items={chosen} /> : null}
             </ScreenHeader>
 
-            {!source ? (
+            {!boExecutive ? (
+                <View style={styles.pad}>
+                    <Text style={[styles.question, { color: colors.text }]}>Who is the BO Executive?</Text>
+                    {BO_EXECUTIVES.map(n => option(`bo-${n}`, 'person', n, 'Back-office executive for this request', () => setBoExecutive(n)))}
+                </View>
+            ) : !source ? (
                 <View style={styles.pad}>
                     <Text style={[styles.question, { color: colors.text }]}>Where is this quote from?</Text>
                     {option('white', 'business', 'From White & Co', 'Quote from our brands and price list', () => setSource('white'))}

@@ -11,6 +11,9 @@ export type RequestType = 'quotation' | 'proforma';
 
 export const REQUEST_BRANDS = ['HABASIT', 'PRECITEX', 'INSPIRON', 'SUPREME', 'STERLING', 'WHITENCO', 'RMP'];
 
+/** Back-office executives, as the ERP Quotation's BO Executive field offers them. */
+export const BO_EXECUTIVES = ['Gayathri', 'Sandhiya', 'Narayanan'];
+
 /** ERP naming series per brand, as the ERP Quotation form offers them. */
 const SERIES: Record<string, Record<RequestType, string>> = {
     HABASIT: { quotation: 'HAB/WC/2026-27/Q-', proforma: 'HAB/WC/2026-27/P-' },
@@ -87,6 +90,8 @@ export async function createRequestDraft(p: {
     approverEmail?: string;
     /** Saved as the ERP Quotation's Special Instructions. */
     specialInstructions?: string;
+    /** ERP Quotation field "BO Executive" (bo_executive). */
+    boExecutive?: string;
 }): Promise<string> {
     const today = new Date();
     const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
@@ -112,6 +117,7 @@ export async function createRequestDraft(p: {
         // A draft with no items needs zero totals, or ERP's payment schedule cannot be worked out.
         ...(p.lines.length === 0 ? { total: 0, net_total: 0, grand_total: 0, base_total: 0, base_net_total: 0, base_grand_total: 0, rounded_total: 0, base_rounded_total: 0, total_taxes_and_charges: 0, base_total_taxes_and_charges: 0 } : {}),
         ...(p.specialInstructions ? { custom_special_instructions: p.specialInstructions } : {}),
+        ...(p.boExecutive ? { bo_executive: p.boExecutive } : {}),
         // Two custom fields on the ERP Quotation. Sent only when filled, so a request with neither
         // behaves as before (and works even where the fields are not there yet).
         ...(!p.customerId && p.newCustomer ? { custom_new_customer: p.newCustomer } : {}),
@@ -155,6 +161,8 @@ export async function emailQuotationToSales(p: {
     lines: { item: RequestItem; qty: number }[];
     specialInstructions?: string;
     notes?: string;
+    /** Greeting and "BO Executive" line; the same name as the ERP field. */
+    boExecutive?: string;
 }): Promise<void> {
     const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const now = new Date();
@@ -164,12 +172,12 @@ export async function emailQuotationToSales(p: {
         .map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.item.item_name)}</td><td style="text-align:right">${l.qty}</td></tr>`)
         .join('');
     const content =
-        `<p>Dear Sir/Madam,</p>` +
+        `<p>Dear ${p.boExecutive ? esc(p.boExecutive) : 'Sir/Madam'},</p>` +
         `<p>Please send a ${p.typeLabel === 'Proforma' ? 'proforma' : 'quotation'}${p.lines.length ? ' for the following item(s)' : ''}.</p>` +
         (p.lines.length
             ? `<table border="1" cellpadding="4" style="border-collapse:collapse"><tr><th>S.No</th><th>Item</th><th>Qty</th></tr>${itemRows}</table>`
             : '') +
-        `<p>Customer: <b>${esc(p.customerLabel)}</b>${p.isNewCustomer ? ' <i>(new customer, not in ERP yet)</i>' : ''}<br>Date: ${date}</p>` +
+        `<p>${p.boExecutive ? `BO Executive: <b>${esc(p.boExecutive)}</b><br>` : ''}Customer: <b>${esc(p.customerLabel)}</b>${p.isNewCustomer ? ' <i>(new customer, not in ERP yet)</i>' : ''}<br>Date: ${date}</p>` +
         (p.specialInstructions
             ? `<p><b>Special Instructions:</b><br>${esc(p.specialInstructions).replace(/\n/g, '<br>')}</p>`
             : '') +
@@ -183,7 +191,7 @@ export async function emailQuotationToSales(p: {
         name: p.name,
         recipients: HOS_EMAIL,
         sender: p.senderEmail,
-        sender_full_name: p.senderName || p.senderEmail,
+        sender_full_name: 'White&Co',
         subject: `${brandLabel(p.brand)} ${p.typeLabel} Request ${p.requestNo} (${p.sourceLabel}) on ${date} from ${p.senderName || p.senderEmail}`,
         content,
         communication_medium: 'Email',
