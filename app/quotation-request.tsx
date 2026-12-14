@@ -322,6 +322,7 @@ export default function QuotationRequestScreen() {
                     </TouchableOpacity>
                 </ScrollView>
             )}
+
         </View>
     );
 }
@@ -407,6 +408,8 @@ const styles = StyleSheet.create({
     brandCard: { width: '48%', flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: Radius.lg, padding: 12 },
     brandText: { flex: 1, fontSize: 14, fontWeight: '800' },
     label: { fontSize: 12, fontWeight: '700' },
+    dropdown: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    dropdownOption: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 14 },
     input: { borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, borderWidth: 1 },
     selected: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1.5, borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 12, gap: 8 },
     selectedText: { fontSize: 14, fontWeight: '800', flex: 1 },
