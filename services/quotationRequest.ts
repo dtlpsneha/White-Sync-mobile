@@ -29,6 +29,11 @@ const SERIES: Record<string, Record<RequestType, string>> = {
 /** Naming series for "From White & Co" Quotations and Proformas (as shown in ERP's White & Co chooser). */
 const WHITE_CO_SERIES = 'WC/2026-27/-';
 
+/** The naming series a draft will get for this brand and type. Used for the draft and shown on screen. */
+export function seriesFor(brand: string, type: RequestType, whiteCo: boolean): string {
+    return whiteCo ? WHITE_CO_SERIES : (SERIES[brand]?.[type] ?? '');
+}
+
 /** ERP print formats for White & Co Quotation and Proforma (first entry in ERP's picker for each). */
 export const WHITE_CO_PRINT = { quotation: 'Precitex', proforma: 'Proforma Invoice Precitex' };
 
@@ -131,7 +136,7 @@ export async function createRequestDraft(p: {
         company: 'White & Co.',
         currency: 'INR',
         selling_price_list: 'Standard Selling',
-        naming_series: p.whiteCoSeries ? WHITE_CO_SERIES : SERIES[p.brand][p.type],
+        naming_series: seriesFor(p.brand, p.type, !!p.whiteCoSeries),
         // "From White & Co" drafts get ERP's White & Co print formats (the same ones ERP's picker offers).
         ...(p.whiteCoSeries ? { print_format: p.type === 'quotation' ? WHITE_CO_PRINT.quotation : WHITE_CO_PRINT.proforma } : {}),
         brand: p.brand,

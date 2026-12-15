@@ -14,6 +14,7 @@ import {
     RequestItem,
     RequestType,
     createRequestDraft,
+    seriesFor,
     brandLabel,
     emailQuotationToSales,
     quotationRecipients,
@@ -168,7 +169,10 @@ export default function QuotationRequestScreen() {
             const date = `${pad(today.getDate())}-${pad(today.getMonth() + 1)}-${today.getFullYear()}`;
             const customerLabel = customer ? (customer.customer_name || customer.name) : newName;
             let email: SaveResult['email'];
-            if (!senderEmail) {
+            if (__DEV__) {
+                // Test aid: the Expo dev build never mails anyone. __DEV__ is false in the release APK, so live users still get the email.
+                email = { status: 'skipped', reason: 'Email is off in the test (dev) build.' };
+            } else if (!senderEmail) {
                 email = { status: 'skipped', reason: 'Your user email is not known. Log out and log in again.' };
             } else {
                 try {
@@ -289,6 +293,9 @@ export default function QuotationRequestScreen() {
                     contentContainerStyle={[styles.pad, { paddingBottom: 320 }]}
                     keyboardShouldPersistTaps="handled"
                 >
+                    <Text style={[styles.hint, styles.seriesLine, { color: colors.textSecondary }]}>
+                        Series: <Text style={{ color: colors.text, fontWeight: '800' }}>{seriesFor(brand!, type!, source === 'white') || '—'}</Text>
+                    </Text>
                     <SectionCard icon="business" title="Customer" subtitle={customer ? undefined : 'Search by name (2+ letters)'}>
                         {customer ? (
                             <TouchableOpacity style={[styles.selected, { borderColor: colors.primary, backgroundColor: colors.primarySoft }]} onPress={() => { setCustomer(null); setCustomerQuery(''); }}>
@@ -492,6 +499,7 @@ const styles = StyleSheet.create({
     resultRow: { paddingVertical: 10, borderBottomWidth: 1, gap: 2 },
     resultText: { fontSize: 14, fontWeight: '600' },
     hint: { fontSize: 12, fontWeight: '700' },
+    seriesLine: { marginBottom: 10 },
     lineBox: { gap: 8, borderWidth: 1, borderRadius: Radius.md, padding: 12 },
     lineHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     addItemBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.5, borderStyle: 'dashed', borderRadius: Radius.md, paddingVertical: 12 },
