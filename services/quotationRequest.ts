@@ -18,10 +18,11 @@ export const BO_EXECUTIVES = ['Gayathri', 'Sandhiya', 'Narayanan'];
 const SERIES: Record<string, Record<RequestType, string>> = {
     HABASIT: { quotation: 'HAB/WC/2026-27/Q-', proforma: 'HAB/WC/2026-27/P-' },
     PRECITEX: { quotation: 'PRE/WC/2026-27/', proforma: 'PRE/WC/2026-27/-P' },
-    INSPIRON: { quotation: 'INSP/WC/2026-27/', proforma: 'SAL-PRF-.YYYY.-' },
+    // Proforma series as in ERP's "New Quotation" picker (Quotation New Type Picker).
+    INSPIRON: { quotation: 'INSP/WC/2026-27/', proforma: 'INSP/WC/2026-27/' },
     SUPREME: { quotation: 'SUP/WC/LET/2026-2027/', proforma: 'SUP/WC/LET/2026-2027/P-' },
     STERLING: { quotation: 'SEI/QTN/2026-27/', proforma: 'SEI/Proforma/2026-27/' },
-    WHITENCO: { quotation: 'WC/2026-27/-', proforma: 'SAL-PRF-.YYYY.-' },
+    WHITENCO: { quotation: 'WC/2026-27/-', proforma: 'WC/2026-27/-' },
     RMP: { quotation: 'RMP/WC/2026-27/', proforma: 'SAL-PRF-.YYYY.-' },
 };
 
