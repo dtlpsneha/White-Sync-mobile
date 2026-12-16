@@ -1,3 +1,4 @@
+import { apiUrl } from '@/constants/config';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
@@ -7,18 +8,15 @@ import { ActivityIndicator, Alert, AppState, Image, Platform, Pressable, Refresh
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiPost } from '../utils/api';
-import { apiUrl } from '@/constants/config';
 
 import { AiBubble, AiSearchBar } from '@/components/AiSearchBar';
-import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionHeader } from '@/components/dashboard/SectionHeader';
-import { Colors, Gradients } from '@/constants/theme';
 import { enterItem } from '@/constants/motion';
-import { sessionCache } from '@/utils/sessionCache';
-import { signOut, toLogin } from '@/utils/signOut';
+import { Colors, Gradients } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useNotifications, type PersistentNotification } from '@/context/NotificationsContext';
+import { sessionCache } from '@/utils/sessionCache';
+import { signOut, toLogin } from '@/utils/signOut';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { useResponsive } from '../hooks/useResponsive';
@@ -329,14 +327,13 @@ export default function HomeScreen() {
                         <SectionHeader title="Overview" subtitle="Your quotations at a glance" accentBar />
                         <View style={styles.statGrid}>
                             {([
-                                { label: 'TOTAL QUOTES', value: statsReady ? String(summaryStats.totalQuotes) : '—', icon: 'documents', colors: ['#3A413C', '#1F2421'] as const, filter: undefined },
-                                { label: 'PENDING', value: statsReady ? String(pendingQuotes) : '—', icon: 'time', colors: ['#F2B134', '#D99A14'] as const, filter: 'PENDING' },
-                                { label: 'APPROVAL RATE', value: statsReady ? summaryStats.conversionRate : '—', icon: 'checkmark-done', colors: ['#3F8F6B', '#2F5D50'] as const, filter: 'APPROVED' },
-                                { label: 'TOTAL VALUE', value: statsReady ? summaryStats.totalValue : '—', icon: 'cash', colors: ['#F07A55', '#E4572E'] as const, filter: undefined },
+                                { label: 'TOTAL QUOTES', value: statsReady ? String(summaryStats.totalQuotes) : '—', icon: 'documents', colors: ['#3A413C', '#1F2421'] as const, filter: undefined, route: '/quotations' },
+                                { label: 'PENDING', value: statsReady ? String(pendingQuotes) : '—', icon: 'time', colors: ['#F2B134', '#D99A14'] as const, filter: 'PENDING', route: '/quotations?filter=PENDING' },
+                                { label: 'APPROVAL RATE', value: statsReady ? summaryStats.conversionRate : '—', icon: 'checkmark-done', colors: ['#3F8F6B', '#2F5D50'] as const, filter: 'APPROVED', route: '/quotations?filter=APPROVED' },
+                                { label: 'TOTAL VALUE', value: statsReady ? summaryStats.totalValue : '—', icon: 'cash', colors: ['#F07A55', '#E4572E'] as const, filter: undefined, route: '/quotations' },
                             ]).map((t, i) => (
                                 <Animated.View key={t.label} entering={firstVisit ? enterItem(i) : undefined} style={styles.statCell}>
-                                    {/* Overview figures are for reading only; they do not open another page. */}
-                                    <View style={styles.statTileWrap}>
+                                    <Tappable style={styles.statTileWrap} onPress={() => router.push(t.route as any)}>
                                         <LinearGradient colors={t.colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.statTile}>
                                             <Ionicons name={t.icon as any} size={ms(70)} color="rgba(255,255,255,0.16)" style={styles.statBgIcon} />
                                             <View style={styles.statTop}>
@@ -349,109 +346,109 @@ export default function HomeScreen() {
                                                 <Text style={styles.statLabel} numberOfLines={1}>{t.label}</Text>
                                             </View>
                                         </LinearGradient>
-                                    </View>
-                                </Animated.View>
-                            ))}
-                        </View>
-
-                        <SectionHeader title="Quick Navigation" subtitle="Tap a section to open it" accentBar />
-                        <View style={styles.navSection}>
-                            {([
-                                { label: 'TEAM CHAT', sub: 'Jobs & messages with the office', icon: 'chatbubbles', from: '#F07A55', to: '#E4572E', route: '/team', mode: 'push' as const },
-                                { label: 'INCENTIVE EARNINGS', sub: 'Keep your incentive safe on unpaid bills', icon: 'hourglass', from: '#E0805F', to: '#CF9A3A', route: '/credit-control/incentive-risk', mode: 'push' as const },
-                                { label: 'CUSTOMER VISIT PLANNED', sub: 'Field visit records', icon: 'calendar', from: '#A97BCB', to: '#8E5BB5', route: '/maintenance', mode: 'replace' as const },
-                                { label: 'QUOTATION / PROFORMA REQUEST', sub: 'Brand, customer, item & quantity', icon: 'create', from: '#F2B134', to: '#D99A14', route: '/quotation-request', mode: 'push' as const },
-                                { label: 'QUOTATION CREATED', sub: 'Create & track quotations', icon: 'document-text', from: '#F2B134', to: '#D99A14', route: '/quotations', mode: 'replace' as const },
-                                { label: 'CUSTOMER PURCHASE ORDER', sub: 'Orders from customers', icon: 'cart', from: '#3F8F6B', to: '#2F5D50', route: '/sales-orders', mode: 'replace' as const },
-                                { label: 'MY ORDERS', sub: 'Order → invoice → dispatch, with LRs', icon: 'git-network', from: '#F07A55', to: '#E4572E', route: '/my-orders', mode: 'push' as const },
-                                { label: 'DISPATCH', sub: 'Scan items and send goods against an invoice', icon: 'cube', from: '#3F8F6B', to: '#2F5D50', route: '/dispatch', mode: 'push' as const },
-                                { label: 'SALES INVOICE HISTORY (DETAILED)', sub: 'Line-item invoice detail', icon: 'receipt', from: '#5B95C6', to: '#3E7CB1', route: '/daily-sales-report/invoice-history', mode: 'push' as const },
-                                { label: 'SERVICE INVOICES', sub: 'LC service invoices', icon: 'construct', from: '#A97BCB', to: '#8E5BB5', route: '/daily-sales-report/invoice-history?service=1', mode: 'push' as const },
-                                { label: 'DAILY SALES INVOICE (CUMULATIVE)', sub: 'Brand-wise daily totals', icon: 'bar-chart', from: '#F07A55', to: '#E4572E', route: '/daily-sales-report', mode: 'push' as const },
-                                { label: 'HABASIT CALCULATOR', sub: 'Belt price estimate', icon: 'calculator', from: '#3F8F6B', to: '#2F5D50', route: '/price-calculator', mode: 'push' as const },
-                            ]).map((item, i) => (
-                                <Animated.View key={item.label} entering={firstVisit ? enterItem(4 + i) : undefined}>
-                                    <Tappable
-                                        style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                                        onPress={() => item.mode === 'push' ? router.push(item.route as any) : router.replace(item.route as any)}
-                                    >
-                                        <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
-                                        <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
-                                            <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
-                                        </LinearGradient>
-                                        <View style={{ flex: 1 }}>
-                                            <Text style={[styles.navRowTitle, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
-                                            <Text style={[styles.navRowSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.sub}</Text>
-                                        </View>
-                                        <View style={[styles.navRowChevron, { backgroundColor: colors.surfaceSecondary }]}>
-                                            <Ionicons name="chevron-forward" size={16} color={item.to} />
-                                        </View>
                                     </Tappable>
                                 </Animated.View>
                             ))}
                         </View>
 
-                        <SectionHeader title="Stock & Payments" subtitle="Tally stock, bank receipts and credit" accentBar />
-                        <View style={styles.navSection}>
-                            {([
-                                { label: 'STOCK LIST', sub: 'Tally stock by brand and item', icon: 'cube', from: '#3F8F6B', to: '#2F5D50', route: '/stock-list' },
-                                { label: 'PAYMENT DETAILS', sub: 'ICICI bank receipts by date', icon: 'card', from: '#5B95C6', to: '#3E7CB1', route: '/payment-details' },
-                                { label: 'CREDIT CONTROL', sub: 'Who owes what, and how late', icon: 'wallet', from: '#F07A55', to: '#E4572E', route: '/credit-control' },
-                            ]).map((item, i) => (
-                                <Animated.View key={item.route} entering={firstVisit ? enterItem(6) : undefined}>
-                                    <Tappable
-                                        style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                                        onPress={() => router.push(item.route as any)}
-                                    >
-                                        <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
-                                        <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
-                                            <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
-                                        </LinearGradient>
-                                        <View style={{ flex: 1 }}>
-                                            <Text style={[styles.navRowTitle, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
-                                            <Text style={[styles.navRowSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.sub}</Text>
-                                        </View>
-                                        <View style={[styles.navRowChevron, { backgroundColor: colors.surfaceSecondary }]}>
-                                            <Ionicons name="chevron-forward" size={16} color={item.to} />
-                                        </View>
-                                    </Tappable>
-                                </Animated.View>
-                            ))}
-                        </View>
+                <SectionHeader title="Quick Navigation" subtitle="Tap a section to open it" accentBar />
+                <View style={styles.navSection}>
+                    {([
+                        { label: 'TEAM CHAT', sub: 'Jobs & messages with the office', icon: 'chatbubbles', from: '#F07A55', to: '#E4572E', route: '/team', mode: 'push' as const },
+                        { label: 'INCENTIVE EARNINGS', sub: 'Keep your incentive safe on unpaid bills', icon: 'hourglass', from: '#E0805F', to: '#CF9A3A', route: '/credit-control/incentive-risk', mode: 'push' as const },
+                        { label: 'CUSTOMER VISIT PLANNED', sub: 'Field visit records', icon: 'calendar', from: '#A97BCB', to: '#8E5BB5', route: '/maintenance', mode: 'replace' as const },
+                        { label: 'QUOTATION / PROFORMA REQUEST', sub: 'Brand, customer, item & quantity', icon: 'create', from: '#F2B134', to: '#D99A14', route: '/quotation-request', mode: 'push' as const },
+                        { label: 'QUOTATION CREATED', sub: 'Create & track quotations', icon: 'document-text', from: '#F2B134', to: '#D99A14', route: '/quotations', mode: 'replace' as const },
+                        { label: 'CUSTOMER PURCHASE ORDER', sub: 'Orders from customers', icon: 'cart', from: '#3F8F6B', to: '#2F5D50', route: '/sales-orders', mode: 'replace' as const },
+                        { label: 'MY ORDERS', sub: 'Order → invoice → dispatch, with LRs', icon: 'git-network', from: '#F07A55', to: '#E4572E', route: '/my-orders', mode: 'push' as const },
+                        { label: 'DISPATCH', sub: 'Scan items and send goods against an invoice', icon: 'cube', from: '#3F8F6B', to: '#2F5D50', route: '/dispatch', mode: 'push' as const },
+                        { label: 'SALES INVOICE HISTORY (DETAILED)', sub: 'Line-item invoice detail', icon: 'receipt', from: '#5B95C6', to: '#3E7CB1', route: '/daily-sales-report/invoice-history', mode: 'push' as const },
+                        { label: 'SERVICE INVOICES', sub: 'LC service invoices', icon: 'construct', from: '#A97BCB', to: '#8E5BB5', route: '/daily-sales-report/invoice-history?service=1', mode: 'push' as const },
+                        { label: 'DAILY SALES INVOICE (CUMULATIVE)', sub: 'Brand-wise daily totals', icon: 'bar-chart', from: '#F07A55', to: '#E4572E', route: '/daily-sales-report', mode: 'push' as const },
+                        { label: 'HABASIT CALCULATOR', sub: 'Belt price estimate', icon: 'calculator', from: '#3F8F6B', to: '#2F5D50', route: '/price-calculator', mode: 'push' as const },
+                    ]).map((item, i) => (
+                        <Animated.View key={item.label} entering={firstVisit ? enterItem(4 + i) : undefined}>
+                            <Tappable
+                                style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                                onPress={() => item.mode === 'push' ? router.push(item.route as any) : router.replace(item.route as any)}
+                            >
+                                <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
+                                <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
+                                    <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
+                                </LinearGradient>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={[styles.navRowTitle, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
+                                    <Text style={[styles.navRowSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.sub}</Text>
+                                </View>
+                                <View style={[styles.navRowChevron, { backgroundColor: colors.surfaceSecondary }]}>
+                                    <Ionicons name="chevron-forward" size={16} color={item.to} />
+                                </View>
+                            </Tappable>
+                        </Animated.View>
+                    ))}
+                </View>
 
-                        <SectionHeader title="Customer Statements" subtitle="Outstanding bills and ledger PDFs" accentBar />
-                        <View style={styles.navSection}>
-                            {([
-                                { label: 'LEDGER PDF', sub: 'Sales & receipts, 1 April to today', icon: 'list', from: '#3A413C', to: '#1F2421', kind: 'ledger' },
-                                { label: 'OUTSTANDING PDF', sub: 'Unpaid bills', icon: 'time', from: '#F2B134', to: '#D99A14', kind: 'outstanding' },
-                                { label: 'TOTAL OUTSTANDING', sub: 'Salesperson wise, by year and month', icon: 'cash', from: '#5B95C6', to: '#3E7CB1', route: '/total-outstanding' },
-                            ]).map((item, i) => (
-                                <Animated.View key={item.label} entering={firstVisit ? enterItem(6) : undefined}>
-                                    <Tappable
-                                        style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                                        onPress={() => router.push((item.route ?? { pathname: '/customer-statement', params: { kind: item.kind } }) as any)}
-                                    >
-                                        <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
-                                        <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
-                                            <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
-                                        </LinearGradient>
-                                        <View style={{ flex: 1 }}>
-                                            <Text style={[styles.navRowTitle, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
-                                            <Text style={[styles.navRowSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.sub}</Text>
-                                        </View>
-                                        <View style={[styles.navRowChevron, { backgroundColor: colors.surfaceSecondary }]}>
-                                            <Ionicons name="chevron-forward" size={16} color={item.to} />
-                                        </View>
-                                    </Tappable>
-                                </Animated.View>
-                            ))}
-                        </View>
+                <SectionHeader title="Stock & Payments" subtitle="Tally stock, bank receipts and credit" accentBar />
+                <View style={styles.navSection}>
+                    {([
+                        { label: 'STOCK LIST', sub: 'Tally stock by brand and item', icon: 'cube', from: '#3F8F6B', to: '#2F5D50', route: '/stock-list' },
+                        { label: 'PAYMENT DETAILS', sub: 'ICICI bank receipts by date', icon: 'card', from: '#5B95C6', to: '#3E7CB1', route: '/payment-details' },
+                        { label: 'CREDIT CONTROL', sub: 'Who owes what, and how late', icon: 'wallet', from: '#F07A55', to: '#E4572E', route: '/credit-control' },
+                    ]).map((item, i) => (
+                        <Animated.View key={item.route} entering={firstVisit ? enterItem(6) : undefined}>
+                            <Tappable
+                                style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                                onPress={() => router.push(item.route as any)}
+                            >
+                                <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
+                                <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
+                                    <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
+                                </LinearGradient>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={[styles.navRowTitle, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
+                                    <Text style={[styles.navRowSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.sub}</Text>
+                                </View>
+                                <View style={[styles.navRowChevron, { backgroundColor: colors.surfaceSecondary }]}>
+                                    <Ionicons name="chevron-forward" size={16} color={item.to} />
+                                </View>
+                            </Tappable>
+                        </Animated.View>
+                    ))}
+                </View>
 
-                    </>
+                <SectionHeader title="Customer Statements" subtitle="Outstanding bills and ledger PDFs" accentBar />
+                <View style={styles.navSection}>
+                    {([
+                        { label: 'LEDGER PDF', sub: 'Sales & receipts, 1 April to today', icon: 'list', from: '#3A413C', to: '#1F2421', kind: 'ledger' },
+                        { label: 'OUTSTANDING PDF', sub: 'Unpaid bills', icon: 'time', from: '#F2B134', to: '#D99A14', kind: 'outstanding' },
+                        { label: 'TOTAL OUTSTANDING', sub: 'Salesperson wise, by year and month', icon: 'cash', from: '#5B95C6', to: '#3E7CB1', route: '/total-outstanding' },
+                    ]).map((item, i) => (
+                        <Animated.View key={item.label} entering={firstVisit ? enterItem(6) : undefined}>
+                            <Tappable
+                                style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                                onPress={() => router.push((item.route ?? { pathname: '/customer-statement', params: { kind: item.kind } }) as any)}
+                            >
+                                <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
+                                <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
+                                    <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
+                                </LinearGradient>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={[styles.navRowTitle, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
+                                    <Text style={[styles.navRowSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.sub}</Text>
+                                </View>
+                                <View style={[styles.navRowChevron, { backgroundColor: colors.surfaceSecondary }]}>
+                                    <Ionicons name="chevron-forward" size={16} color={item.to} />
+                                </View>
+                            </Tappable>
+                        </Animated.View>
+                    ))}
+                </View>
+
+            </>
                 )}
-            </ScrollView>
-            {!permissionDenied && <AiBubble />}
-        </SafeAreaView>
+        </ScrollView>
+            { !permissionDenied && <AiBubble /> }
+        </SafeAreaView >
     );
 }
 
@@ -482,12 +479,12 @@ function getStyles(theme: 'light' | 'dark', { s, vs, ms }: any) {
         notificationBadge: { position: 'absolute', top: -6, right: -6, width: ms(20), height: ms(20), borderRadius: ms(10), justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.background },
         notificationBadgeText: { fontSize: ms(10), fontWeight: '900', color: '#FFF' },
         aiSearchWrap: {
-        paddingHorizontal: 20,
-        marginTop: -ms(28),
-        marginBottom: 6,
-        zIndex: 2,
-    },
-    kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: s(16), paddingBottom: s(16), gap: s(16) },
+            paddingHorizontal: 20,
+            marginTop: -ms(28),
+            marginBottom: 6,
+            zIndex: 2,
+        },
+        kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: s(16), paddingBottom: s(16), gap: s(16) },
         donutCard: { margin: s(16), backgroundColor: colors.surface, borderRadius: ms(32), padding: ms(24), elevation: 5 },
         donutHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: vs(24) },
         donutTitle: { fontSize: ms(20), fontWeight: '900', color: colors.text },
