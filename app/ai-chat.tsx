@@ -161,21 +161,30 @@ export default function AiChatScreen() {
         };
     }, [customerId, customerName, customerSource]);
 
+    /** Bumped when the person switches thread, so late answers for the old one are dropped. */
+    const thread = useRef(0);
+
     async function handleSend(overrideText?: string) {
         const text = (overrideText ?? composerText).trim();
         if (!text || text.startsWith('/')) return;
+        // New chat or History while this is sending: its answer must not pull the screen back.
+        const asked = thread.current;
         setSending(true);
         setComposerError(null);
         try {
             // Blocking for up to ~20s — the whole orchestrator loop runs server-side
             // before this resolves, which is why the composer stays disabled throughout.
             const result = await sendChatMessage(text, sessionId ?? '');
-            const next = await fetchChat(result.session_id);
+            if (asked !== thread.current) return;
+            // Sent: keep the session and clear the box now, so a failed refresh below
+            // cannot lead to the same question being sent again into a new session.
             setSessionId(result.session_id);
-            setData(next);
             setComposerText('');
+            const next = await fetchChat(result.session_id);
+            if (asked !== thread.current) return;
+            setData(next);
         } catch (err) {
-            setComposerError(chatErrorMessage(err));
+            if (asked === thread.current) setComposerError(chatErrorMessage(err));
         } finally {
             setSending(false);
         }
@@ -208,6 +217,7 @@ export default function AiChatScreen() {
      * threads. The existing session isn't deleted — it stays in the history sheet.
      */
     function handleNewChat() {
+        thread.current += 1;
         setSessionId(null);
         setComposerText('');
         setComposerError(null);
@@ -224,6 +234,7 @@ export default function AiChatScreen() {
     }
 
     async function handleReopen(id: string) {
+        thread.current += 1;
         setLoadError(null);
         try {
             const next = await fetchChat(id);

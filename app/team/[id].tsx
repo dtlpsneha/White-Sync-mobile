@@ -73,11 +73,17 @@ export default function JobScreen() {
     const session = useRef(0);
     const [sessionTick, setSessionTick] = useState(0);
 
+    // Bumped by each change made here: a poll that started before it is older than the
+    // screen and is dropped (a reply must not vanish, a done job must not show open again).
+    const writes = useRef(0);
+
     const load = useCallback(async () => {
         const gen = session.current;
+        const w = writes.current;
         const r = await team.job(id);
-        if (gen !== session.current) return;
-        if (r.ok) { setDetail(r.data); setError(null); } else setError(r.error);
+        if (gen !== session.current || w !== writes.current) return;
+        // Unchanged: keep the same object, so the thread is not drawn again for nothing.
+        if (r.ok) { setDetail(prev => (prev && JSON.stringify(prev) === JSON.stringify(r.data) ? prev : r.data)); setError(null); } else setError(r.error);
     }, [id]);
 
     // Who I am comes from the people list: loaded again for each session, never kept from the last one.
@@ -105,6 +111,7 @@ export default function JobScreen() {
     const act = useCallback(async (fn: () => Promise<Result>) => {
         setBusy(true);
         const r = await fn();
+        writes.current += 1;
         setBusy(false);
         if (r.ok) setDetail(r.data); else Alert.alert('Team', r.error);
         return r.ok;

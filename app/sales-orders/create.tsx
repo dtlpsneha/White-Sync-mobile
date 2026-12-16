@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -12,7 +12,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SectionCard } from '@/components/ui/Midnight';
 import { apiGet, apiPost, apiPut, uploadFile } from '@/utils/api';
 import { apiUrl } from '@/constants/config';
-import { searchItemsByBrand, RequestItem, NEW_CUSTOMER_PLACEHOLDER } from '@/services/quotationRequest';
+import { loadBrandItems, matchItems, searchItemsByBrand, RequestItem, NEW_CUSTOMER_PLACEHOLDER } from '@/services/quotationRequest';
 import { Customer, searchCustomers } from '@/services/frappeSearch';
 import { getOrderFiles, type OrderFile } from '@/services/orderFiles';
 import { readAttachment } from '@/services/attachmentsApi';
@@ -57,6 +57,8 @@ export default function CreateSalesOrderScreen() {
     const [nextKey, setNextKey] = useState(2);
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
+    // Checked and set at once, so a double tap cannot save twice.
+    const busy = useRef(false);
     const [brand, setBrand] = useState('');
     const [brandOpen, setBrandOpen] = useState(false);
 
@@ -73,11 +75,13 @@ export default function CreateSalesOrderScreen() {
     useEffect(() => {
         const q = customerQuery.trim();
         if (q.length < 2 || customer) { setCustomerResults([]); return; }
+        // A slower reply for an older query must not replace the newer one.
+        let cancelled = false;
         const h = setTimeout(async () => {
             const r = await searchCustomers(q);
-            setCustomerResults(r.ok ? r.data : []);
+            if (!cancelled) setCustomerResults(r.ok ? r.data : []);
         }, 300);
-        return () => clearTimeout(h);
+        return () => { cancelled = true; clearTimeout(h); };
     }, [customerQuery, customer]);
 
     // Editing an existing order: load its customer, date, items and attachment
@@ -174,7 +178,7 @@ export default function CreateSalesOrderScreen() {
         try {
             const r = await team.readFile({ uri: f.uri, name: f.name, mimeType: f.type }, 'customer_po');
             if (!r.ok) { setReadNote(r.status === 404 ? 'Reading the PO is not available yet.' : r.error); return; }
-            const d = r.data;
+            const d = { ...r.data, customers: r.data?.customers ?? [], lines: r.data?.lines ?? [], fields: r.data?.fields ?? {} };
             const done: string[] = [];
             let more = '';
             if (!customer && !newCustomer.trim() && d.customers.length) {
@@ -197,7 +201,9 @@ export default function CreateSalesOrderScreen() {
                 more += ' Choose the brand, then pick the matching item on each line.';
             }
             const said = done.length ? `Read from the PO: ${done.join(', ')}. Check them before saving.` : 'Nothing could be read from this PO.';
-            setReadNote(`${said}${more} ${d.note}`.trim());
+            setReadNote(`${said}${more} ${d.note || ''}`.trim());
+        } catch (e: any) {
+            setReadNote(`Could not read the PO: ${e?.message || e}`);
         } finally {
             setReading(false);
         }
@@ -227,20 +233,37 @@ export default function CreateSalesOrderScreen() {
 
     const removeLine = (key: number) => setLines(ls => (ls.length > 1 ? ls.filter(l => l.key !== key) : ls));
 
-    // Item search for each line, limited to the order's brand
+    // Item search, limited to the order's brand: the brand's items are read once and
+    // matched on the phone as you type (one request per brand, not one per keystroke).
+    const [catalogue, setCatalogue] = useState<{ brand: string; items: RequestItem[] | null } | null>(null);
     useEffect(() => {
+        if (!brand) return;
+        let cancelled = false;
+        loadBrandItems(brand)
+            .then(items => { if (!cancelled) setCatalogue({ brand, items }); })
+            .catch(() => { if (!cancelled) setCatalogue({ brand, items: null }); });
+        return () => { cancelled = true; };
+    }, [brand]);
+    const brandItems = catalogue && catalogue.brand === brand ? catalogue.items : undefined;
+    const resultsFor = (l: Line) =>
+        brandItems ? (l.query.trim().length < 2 ? [] : matchItems(brandItems, l.query).slice(0, 30)) : l.results;
+
+    // Only if the brand's items could not be read: ask ERP per line, as before.
+    useEffect(() => {
+        if (!brand || brandItems !== null) return;
+        const timers: ReturnType<typeof setTimeout>[] = [];
         lines.forEach(l => {
             const q = l.query.trim();
-            if (!brand || l.item || q.length < 2) return;
-            const h = setTimeout(async () => {
+            if (l.item || q.length < 2 || l.results.length) return;
+            timers.push(setTimeout(async () => {
                 const results = await searchItemsByBrand(brand, q);
                 setLines(ls => ls.map(x => (x.key === l.key && x.query.trim() === q ? { ...x, results } : x)));
-            }, 300);
-            return () => clearTimeout(h);
+            }, 300));
         });
+        return () => timers.forEach(clearTimeout);
         // The search re-runs when the brand, a query or a chosen item changes.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [brand, lines.map(l => `${l.key}|${l.query}|${l.item?.item_code || ''}`).join(',')]);
+    }, [brand, brandItems, lines.map(l => `${l.key}|${l.query}|${l.item?.item_code || ''}`).join(',')]);
 
     // ---- save
     const handleSave = async () => {
@@ -248,7 +271,8 @@ export default function CreateSalesOrderScreen() {
         if (!customer && newName.length < 2) { Alert.alert('Customer', 'Choose the customer, or type the new customer\'s name.'); return; }
         const filled = lines.filter(l => l.item);
         if (filled.some(l => !(Number(l.qty) > 0))) { Alert.alert('Quantity', 'Enter a quantity greater than zero for every item.'); return; }
-
+        if (busy.current) return;
+        busy.current = true;
         setSaving(true);
         try {
             const cookies = await SecureStore.getItemAsync('session_cookies');
@@ -302,6 +326,7 @@ export default function CreateSalesOrderScreen() {
         } catch {
             Alert.alert('Not saved', 'Something went wrong while saving. Please try again.');
         } finally {
+            busy.current = false;
             setSaving(false);
         }
     };
@@ -508,7 +533,7 @@ export default function CreateSalesOrderScreen() {
                                         ) : (
                                             <>
                                                 <TextInput style={field} placeholder="Search item name (2+ letters)" placeholderTextColor={colors.textSecondary} value={l.query} onChangeText={query => patchLine(l.key, { query, results: [] })} />
-                                                {l.results.map(it => (
+                                                {resultsFor(l).map(it => (
                                                     <TouchableOpacity key={it.item_code} style={[styles.resultRow, { borderBottomColor: colors.border }]} onPress={() => patchLine(l.key, { item: it, results: [], query: '' })}>
                                                         <Text style={[styles.resultText, { color: colors.text }]}>{it.item_name}</Text>
                                                         <Text style={[styles.hint, { color: colors.textSecondary }]}>{it.item_code}</Text>

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
@@ -38,6 +38,8 @@ export default function CustomerVisitScreen() {
     const [newCustomer, setNewCustomer] = useState('');
     const [notes, setNotes] = useState('');
     const [saving, setSaving] = useState(false);
+    // Checked and set at once, so a double tap cannot save the visit twice.
+    const busy = useRef(false);
 
     useEffect(() => {
         SecureStore.getItemAsync('user_name').then(n => setExecutive(n || '')).catch(() => { });
@@ -67,6 +69,8 @@ export default function CustomerVisitScreen() {
             Alert.alert('Date of visit', 'Enter the date as YYYY-MM-DD.');
             return;
         }
+        if (busy.current) return;
+        busy.current = true;
         setSaving(true);
         try {
             // The typed new customer is planned too; so is any planned name that is not an ERP customer.
@@ -95,6 +99,7 @@ export default function CustomerVisitScreen() {
         } catch {
             Alert.alert('Save failed', 'Could not save the visit on this phone.');
         } finally {
+            busy.current = false;
             setSaving(false);
         }
     };
@@ -108,6 +113,9 @@ export default function CustomerVisitScreen() {
             <Stack.Screen options={{ headerShown: false }} />
             <ScreenHeader title="New visit" subtitle="Customer Visit · saved on this phone" align="left" onBack={() => router.back()} />
 
+            {/* Android does not resize the page for the keyboard: without this, New customer and
+              * Notes at the bottom are typed into behind it. */}
+            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
             <ScrollView contentContainerStyle={styles.pad} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
                 <SectionCard icon="person" title="Who & when">
                     <View style={{ gap: 8 }}>
@@ -226,6 +234,7 @@ export default function CustomerVisitScreen() {
                     />
                 </SectionCard>
             </ScrollView>
+            </KeyboardAvoidingView>
 
             <View style={[styles.actBar, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
                 <TouchableOpacity style={[styles.saveBtn, { backgroundColor: colors.primary }]} onPress={save} disabled={saving}>

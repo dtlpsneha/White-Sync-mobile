@@ -4,7 +4,7 @@
  * "Add LR" (opens Team Chat's attach sheet with this invoice already picked).
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -139,13 +139,22 @@ export default function InvoiceScreen() {
     }, [data?.lrs, readImage]);
 
     /** File the LR again with the empty boxes filled in from its image. Nothing else changes. */
+    // LRs being filed right now: a second tap on "Fill in" does not file the same LR twice.
+    const filing = useRef(new Set<string>());
     const fillIn = async (l: LrEntry, add: Record<string, string>) => {
-        const r = await team.fileAttachment(l.job_id, l.reply_id, {
-            doc_type: 'dispatch_lr',
-            details: { invoices: l.invoices.join(', '), transporter: l.transporter, lr_no: l.lr_no, lr_date: l.lr_date || '', ...add },
-        });
-        if (!r.ok) { Alert.alert('LR', r.error); return; }
-        load();
+        const key = `${l.job_id}/${l.reply_id}`;
+        if (filing.current.has(key)) return;
+        filing.current.add(key);
+        try {
+            const r = await team.fileAttachment(l.job_id, l.reply_id, {
+                doc_type: 'dispatch_lr',
+                details: { invoices: l.invoices.join(', '), transporter: l.transporter, lr_no: l.lr_no, lr_date: l.lr_date || '', ...add },
+            });
+            if (!r.ok) { Alert.alert('LR', r.error); return; }
+            load();
+        } finally {
+            filing.current.delete(key);
+        }
     };
 
     const tone = row ? orderTone(row.status, theme) : null;
@@ -196,7 +205,12 @@ export default function InvoiceScreen() {
                             </TouchableOpacity>
                         )}
                         {row.status === 'delivery_pending' && (
-                            <TouchableOpacity disabled={busy} onPress={undoDispatch}
+                            <TouchableOpacity disabled={busy}
+                                onPress={() => Alert.alert('Undo dispatch?',
+                                    'The invoice goes back to Ready to Dispatch, and Team Chat is told.', [
+                                    { text: 'Cancel', style: 'cancel' },
+                                    { text: 'Undo dispatch', style: 'destructive', onPress: undoDispatch },
+                                ])}
                                 style={[styles.action, styles.outline, { borderColor: colors.border, backgroundColor: colors.surface }]}>
                                 <Ionicons name="arrow-undo" size={18} color={colors.textSecondary} />
                                 <Text style={[styles.actionText, { color: colors.text }]}>Undo dispatch</Text>

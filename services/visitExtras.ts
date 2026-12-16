@@ -54,11 +54,12 @@ async function writeAll(all: CustomerVisit[]) {
 }
 
 async function currentUser(): Promise<string> {
-    return (await SecureStore.getItemAsync('user_id')) || '';
+    return ((await SecureStore.getItemAsync('user_id')) || '').trim().toLowerCase();
 }
 
-/** Visits of the person signed in (and older visits saved before owners were recorded). */
-const mine = (v: CustomerVisit, me: string) => !v.owner || !me || v.owner === me;
+/** Visits of the person signed in (and older visits saved before owners were recorded).
+ *  When the phone does not know who is signed in, no visit is theirs. */
+const mine = (v: CustomerVisit, me: string) => !!me && (!v.owner || v.owner.toLowerCase() === me);
 
 export async function loadVisits(): Promise<CustomerVisit[]> {
     const me = await currentUser();

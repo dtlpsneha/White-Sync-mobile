@@ -62,7 +62,6 @@ TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async ({ data, error }: any
             return;
         }
 
-        console.log('[BGNotif] Raw task data:', safeStringify(data));
 
         // Server now sends a data-only FCM message (no top-level title/body) so
         // Android doesn't auto-display it and skip this task. For a data-only

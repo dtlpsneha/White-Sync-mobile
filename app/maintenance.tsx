@@ -1,4 +1,3 @@
-import MaintenanceList from '@/components/MaintenanceList';
 import { CustomerVisit, loadVisits, syncPendingVisits } from '@/services/visitExtras';
 import { Colors, Radius, Shadow } from '@/constants/theme';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -8,54 +7,28 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as SecureStore from 'expo-secure-store';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, BackHandler, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { apiGet } from '@/utils/api';
-import { apiUrl } from '@/constants/config';
+import { NEW_CUSTOMER_PLACEHOLDER } from '@/services/quotationRequest';
+import { listDocs } from '@/services/tallyData';
 
-interface MaintenanceRecord {
+/** A Maintenance Visit as ERP returns it. */
+interface ErpVisit {
     name: string;
-    customer: string;
-    customer_name: string;
-    mntc_date: string;
-    mntc_time: string;
-    completion_status: string;
-    maintenance_type: string;
-    customer_address: string;
-    contact_person: string;
-    territory: string;
-    status: string;
-    customer_feedback: string;
-    company: string;
-    location?: string;
-    date_and_time?: string;
-    purposes?: Array<{
-        item_code: string;
-        item_name: string;
-        description: string;
-        work_done: string;
-        service_person: string;
-    }>;
-    maintenance_visit_purposes?: Array<{
-        item_code: string;
-        item_name: string;
-        description: string;
-        work_done: string;
-        service_person: string;
-    }>;
-    assigned_to: string;
-    sales_executive?: string;
-    // New fields from user request
-    new_customer?: string;
-    new_address?: string;
-    new_contact_number?: string;
-    new_contact_email?: string;
-    follow_up_required?: number;
-    follow_up_due_date?: string;
-    follow_up_notes?: string;
-    follow_up_type?: string;
-    total?: any;
+    mntc_date?: string;
+    creation?: string;
+    customer_name?: string;
+    completion_status?: string;
+    maintenance_type?: string;
+    customer_planned?: string;
+    custom_new_customer?: string;
+    along_with?: string;
+}
+
+/** Every customer planned on the visit, else the ERP customer, else the new customer's name. */
+function erpVisitTitle(v: ErpVisit) {
+    const customer = v.customer_name === NEW_CUSTOMER_PLACEHOLDER ? '' : v.customer_name;
+    return v.customer_planned || customer || v.custom_new_customer || 'No customer';
 }
 
 export default function MaintenanceScreen() {
@@ -67,54 +40,24 @@ export default function MaintenanceScreen() {
     const { s, vs, ms } = useResponsive();
     const styles = getStyles({ s, vs, ms });
 
-    const [records, setRecords] = useState<MaintenanceRecord[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [tab, setTab] = useState<'phone' | 'erp'>('phone');
+    const [erpVisits, setErpVisits] = useState<ErpVisit[] | null>(null);
+    const [erpError, setErpError] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
-    const [error, setError] = useState<string | null>(null);
 
-    const fetchMaintenanceRecords = async () => {
+    // ERP decides which visits this login may read.
+    const loadErpVisits = useCallback(async () => {
         try {
-            const sessionCookies = await SecureStore.getItemAsync('session_cookies');
-            const res = await apiGet(apiUrl('/api/method/create_full_visit?limit_page_length=1000'), sessionCookies);
-
-            if (!res.ok) {
-                const errorData: any = res.data || {};
-                const serverMsg = errorData.message || errorData._server_messages || 'No server message';
-                throw new Error(`Server Error (${res.status}): ${serverMsg}`);
-            }
-
-            const data: any = res.data;
-            let fetchedRecords: MaintenanceRecord[] = [];
-
-            if (data.data) {
-                fetchedRecords = data.data;
-            } else if (data.message && data.message.data) {
-                fetchedRecords = data.message.data;
-            } else if (data.message && Array.isArray(data.message)) {
-                fetchedRecords = data.message;
-            }
-
-            // Deduplicate by record name (ID)
-            const uniqueRecords = fetchedRecords.filter((record, index, self) => {
-                const recordId = record.name;
-                if (!recordId) return true; // Keep if no name for safety/debugging
-                return index === self.findIndex((r) => r.name === recordId);
-            });
-
-            console.log('[MaintenanceScreen] Total Fetched:', fetchedRecords.length, 'Unique:', uniqueRecords.length);
-            setRecords(uniqueRecords);
-            setError(null);
-        } catch (err) {
-            console.error('Fetch error:', err);
-            setError(err instanceof Error ? err.message : String(err));
-        } finally {
-            setLoading(false);
-            setRefreshing(false);
+            // Only the fields the cards show, not every field of every visit.
+            const rows: ErpVisit[] = await listDocs('Maintenance Visit', ['name', 'mntc_date', 'creation', 'customer_name',
+                'completion_status', 'maintenance_type', 'customer_planned', 'custom_new_customer', 'along_with']);
+            const when = (v: ErpVisit) => `${v.mntc_date || ''} ${v.creation || ''}`;
+            setErpVisits(rows.sort((a, b) => when(b).localeCompare(when(a))));
+            setErpError(null);
+        } catch (e: any) {
+            setErpError(e?.message || 'Could not read the visits from ERP.');
         }
-    };
-
-    useEffect(() => {
-        fetchMaintenanceRecords();
+        setRefreshing(false);
     }, []);
 
     // Reached via router.replace (see SideNav), so nothing sits beneath it
@@ -135,37 +78,10 @@ export default function MaintenanceScreen() {
     const [savedVisits, setSavedVisits] = useState<CustomerVisit[]>([]);
     useFocusEffect(
         useCallback(() => {
-            syncPendingVisits().then(loadVisits).then(setSavedVisits);
-        }, [])
+            // ERP is read after the sync, so a visit just sent is already in its list.
+            syncPendingVisits().then(loadVisits).then(setSavedVisits).finally(loadErpVisits);
+        }, [loadErpVisits])
     );
-
-    const onRefresh = () => {
-        setRefreshing(true);
-        fetchMaintenanceRecords();
-    };
-
-    // Filter records for current month
-    const currentMonthRecords = records.filter(v => {
-        if (!v.mntc_date) return false;
-        const vDate = new Date(v.mntc_date);
-        const now = new Date();
-        return vDate.getMonth() === now.getMonth() && vDate.getFullYear() === now.getFullYear();
-    });
-
-    const totalInteractions = currentMonthRecords.length;
-    const uniqueCustomers = new Set(
-        records.map(v => v.customer_name || v.customer || v.new_customer).filter(Boolean)
-    ).size;
-
-    const followUps = records.filter(v => Number(v.follow_up_required) === 1).length;
-    const partial = records.filter(v => (v.completion_status || '').toLowerCase() === 'partially completed').length;
-
-    const stats = [
-        { label: 'TOTAL CUSTOMERS', value: String(uniqueCustomers), note: 'All time', icon: 'people-outline', color: '#1F2421' },
-        { label: 'INTERACTIONS', value: String(totalInteractions), note: 'This month', icon: 'chatbubbles-outline', color: '#2F7D5B' },
-        { label: 'FOLLOW-UPS', value: String(followUps), note: 'Required', icon: 'notifications-outline', color: '#D99A14' },
-        { label: 'PARTIALLY COMPLETED', value: String(partial), note: 'Visits', icon: 'hourglass-outline', color: '#C8423B' },
-    ];
 
     const syncedCount = savedVisits.filter(v => !!v.erp_name).length;
     const notSynced = savedVisits.length - syncedCount;
@@ -174,6 +90,55 @@ export default function MaintenanceScreen() {
         () => savedVisits.filter(v => (show === 'all' ? true : show === 'synced' ? !!v.erp_name : !v.erp_name)),
         [savedVisits, show],
     );
+    const erpCount = (status: string) =>
+        erpVisits ? String(erpVisits.filter(v => v.completion_status === status).length) : '—';
+
+    const dateTile = (iso?: string) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+        return (
+            <View style={[styles.dateTile, { backgroundColor: colors.ink }]}>
+                <Text style={styles.dateDay}>{m ? Number(m[3]) : '—'}</Text>
+                <Text style={[styles.dateMon, { color: colors.amber }]}>{m ? MONTHS[Number(m[2]) - 1] : ''}</Text>
+            </View>
+        );
+    };
+
+    const erpList = () => {
+        if (erpError) {
+            return (
+                <TouchableOpacity onPress={loadErpVisits}>
+                    <Text style={[styles.emptyText, { color: colors.danger }]}>{erpError} Tap to retry.</Text>
+                </TouchableOpacity>
+            );
+        }
+        if (!erpVisits) return <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />;
+        if (!erpVisits.length) return <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No visits in ERP.</Text>;
+        return erpVisits.map(v => {
+            const full = v.completion_status === 'Fully Completed';
+            const edge = full ? colors.success : colors.warning;
+            const year = (v.mntc_date || '').slice(0, 4);
+            return (
+                <View key={v.name} style={[styles.visitCard, Shadow.card(theme), { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                    <View style={[styles.edge, { backgroundColor: edge }]} />
+                    <View style={styles.visitHead}>
+                        {dateTile(v.mntc_date)}
+                        <View style={{ flex: 1 }}>
+                            <Text style={[styles.visitTitle, { color: colors.text }]} numberOfLines={2}>{erpVisitTitle(v)}</Text>
+                            <Text style={[styles.visitSub, { color: colors.textSecondary }]} numberOfLines={1}>
+                                {[v.name, year, v.maintenance_type].filter(Boolean).join(' · ')}
+                            </Text>
+                            {!!v.along_with && (
+                                <Text style={[styles.visitSub, { color: colors.textSecondary }]} numberOfLines={1}>with {v.along_with}</Text>
+                            )}
+                        </View>
+                    </View>
+                    <View style={{ flexDirection: 'row' }}>
+                        <StatusPill text={v.completion_status || 'Pending'} color={edge} />
+                    </View>
+                </View>
+            );
+        });
+    };
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -181,15 +146,19 @@ export default function MaintenanceScreen() {
 
             <ScreenHeader
                 title="Customer Visit"
-                subtitle="Saved on this phone"
+                subtitle={tab === 'phone' ? 'Saved on this phone' : 'Visits in ERP'}
                 align="left"
                 onBack={() => router.replace('/home')}
             >
                 <BandStats
-                    items={[
+                    items={tab === 'phone' ? [
                         { label: 'Saved', value: String(savedVisits.length), note: 'visits on phone' },
                         { label: 'Synced', value: String(syncedCount), note: 'sent to ERP', color: colors.mint },
                         { label: 'Not synced', value: String(notSynced), note: 'retry on open', color: colors.amber },
+                    ] : [
+                        { label: 'Visits', value: erpVisits ? String(erpVisits.length) : '—', note: 'in ERP' },
+                        { label: 'Completed', value: erpCount('Fully Completed'), note: 'fully', color: colors.mint },
+                        { label: 'Partial', value: erpCount('Partially Completed'), note: 'partially', color: colors.amber },
                     ]}
                 />
             </ScreenHeader>
@@ -198,7 +167,29 @@ export default function MaintenanceScreen() {
                 style={styles.scrollContent}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.scrollInner}
+                refreshControl={
+                    <RefreshControl refreshing={refreshing} tintColor={colors.primary}
+                        onRefresh={() => { setRefreshing(true); loadErpVisits(); }} />
+                }
             >
+                <View style={[styles.tabs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                    {([['phone', 'On this phone'], ['erp', 'In ERP']] as const).map(([key, text]) => {
+                        const on = tab === key;
+                        return (
+                            <TouchableOpacity
+                                key={key}
+                                onPress={() => setTab(key)}
+                                accessibilityRole="tab"
+                                accessibilityState={{ selected: on }}
+                                style={[styles.tab, on && { backgroundColor: colors.ink }]}
+                            >
+                                <Text style={[styles.tabText, { color: on ? '#FFF' : colors.text }]}>{text}</Text>
+                            </TouchableOpacity>
+                        );
+                    })}
+                </View>
+
+                {tab === 'erp' ? erpList() : (<>
                 <View style={styles.chips}>
                     {([
                         ['all', 'All', savedVisits.length],
@@ -226,18 +217,12 @@ export default function MaintenanceScreen() {
                 ) : shown.map(v => {
                     const synced = !!v.erp_name;
                     const edge = synced ? colors.success : colors.danger;
-                    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v.date_of_visit || '');
-                    const day = m ? String(Number(m[3])) : '—';
-                    const mon = m ? MONTHS[Number(m[2]) - 1] : '';
                     const who = [v.executive || '-', v.along_with.length ? `with ${v.along_with.join(', ')}` : ''].filter(Boolean).join(' · ');
                     return (
                         <View key={v.id} style={[styles.visitCard, Shadow.card(theme), { backgroundColor: colors.surface, borderColor: colors.border }]}>
                             <View style={[styles.edge, { backgroundColor: edge }]} />
                             <View style={styles.visitHead}>
-                                <View style={[styles.dateTile, { backgroundColor: colors.ink }]}>
-                                    <Text style={styles.dateDay}>{day}</Text>
-                                    <Text style={[styles.dateMon, { color: colors.amber }]}>{mon}</Text>
-                                </View>
+                                {dateTile(v.date_of_visit)}
                                 <View style={{ flex: 1 }}>
                                     <Text style={[styles.visitTitle, { color: colors.text }]} numberOfLines={2}>
                                         {v.customer_planned.length ? v.customer_planned.join(', ') : 'No customers listed'}
@@ -263,6 +248,7 @@ export default function MaintenanceScreen() {
                         </View>
                     );
                 })}
+                </>)}
             </ScrollView>
 
             <TouchableOpacity
@@ -285,6 +271,9 @@ function getStyles({ s, vs, ms }: { s: (n: number) => number; vs: (n: number) =>
         container: { flex: 1 },
         scrollContent: { flex: 1 },
         scrollInner: { paddingTop: vs(16), paddingBottom: vs(120), paddingHorizontal: s(16), gap: 12 },
+        tabs: { flexDirection: 'row', gap: 4, padding: 4, borderWidth: 1, borderRadius: Radius.pill },
+        tab: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: Radius.pill },
+        tabText: { fontSize: 13, fontWeight: '800' },
         chips: { flexDirection: 'row', gap: 8, marginBottom: 2 },
         chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 13, paddingVertical: 7, borderRadius: Radius.pill, borderWidth: 1 },
         chipText: { fontSize: 12.5, fontWeight: '700' },

@@ -421,14 +421,18 @@ export default function InvoiceHistoryScreen() {
     const [validItemCodes, setValidItemCodes] = useState<string[] | null>(null);
     useEffect(() => {
         if (!ready) return;
+        // Brand or dates changed again before this answered: the newer lookup wins.
+        let cancelled = false;
         (async () => {
             const [custRes, itemRes] = await Promise.all([
                 getUsedCustomers({ brand, fromDate, toDate }),
                 getUsedItems({ brand, fromDate, toDate }),
             ]);
+            if (cancelled) return;
             setValidCustomerNames(custRes.ok ? custRes.data : null);
             setValidItemCodes(itemRes.ok ? itemRes.data : null);
         })();
+        return () => { cancelled = true; };
     }, [ready, brand, fromDate, toDate]);
 
     // Controlled (not local state inside LinkSearchField) only so the two fields can
@@ -455,9 +459,11 @@ export default function InvoiceHistoryScreen() {
             if (!validCustomerNames.length) return { ok: true as const, data: [] };
             return await getCustomersByNames(validCustomerNames);
         }
-        const res = await searchCustomers(query);
+        // Every match (limit 0): they are narrowed to this period's customers below.
+        const res = await searchCustomers(query, 0);
         if (!res.ok || validCustomerNames === null) return res;
-        return { ok: true as const, data: res.data.filter(c => validCustomerNames.includes(c.name)) };
+        const valid = new Set(validCustomerNames);
+        return { ok: true as const, data: res.data.filter(c => valid.has(c.name)) };
     }, [validCustomerNames]);
 
     const itemSearch = useCallback(async (query: string) => {
@@ -468,7 +474,8 @@ export default function InvoiceHistoryScreen() {
         }
         const res = await searchItems(query);
         if (!res.ok || validItemCodes === null) return res;
-        return { ok: true as const, data: res.data.filter(i => validItemCodes.includes(i.name)) };
+        const valid = new Set(validItemCodes);
+        return { ok: true as const, data: res.data.filter(i => valid.has(i.name)) };
     }, [validItemCodes]);
 
     useEffect(() => {

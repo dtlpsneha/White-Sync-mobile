@@ -4,7 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
-import Animated, { Easing, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiPost } from '../utils/api';
 import { apiUrl } from '@/constants/config';
@@ -14,12 +14,11 @@ import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionHeader } from '@/components/dashboard/SectionHeader';
 import { Colors, Gradients } from '@/constants/theme';
 import { enterItem } from '@/constants/motion';
-import { clearSessionCaches, sessionCache } from '@/utils/sessionCache';
-import { signOut } from '@/utils/signOut';
+import { sessionCache } from '@/utils/sessionCache';
+import { signOut, toLogin } from '@/utils/signOut';
 import { useTheme } from '@/context/ThemeContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useNotifications, type PersistentNotification } from '@/context/NotificationsContext';
-import Svg, { Circle, G } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { useResponsive } from '../hooks/useResponsive';
@@ -42,115 +41,9 @@ function Tappable({ onPress, style, children }: { onPress: () => void; style?: a
     );
 }
 
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
-
-/**
- * Cancelled needs its own red, distinct from the theme's `danger` token — Review
- * already uses `danger` (they're the same shade, `#F4511E`), and collapsing both onto
- * one color would make two different statuses read as one on the dashboard.
- */
-const CANCELLED_COLOR = '#C62828';
 
 
-const DonutSegment = ({ center, radius, strokeWidth, color, percentage, rotation, progress }: any) => {
-    const circumference = 2 * Math.PI * radius;
 
-    const animatedProps = useAnimatedProps(() => {
-        const segmentOffset = circumference - (circumference * percentage * progress.value);
-        return {
-            strokeDashoffset: segmentOffset,
-        };
-    });
-
-    return (
-        <AnimatedCircle
-            cx={center}
-            cy={center}
-            r={radius}
-            stroke={color}
-            strokeWidth={strokeWidth}
-            strokeDasharray={circumference}
-            animatedProps={animatedProps}
-            fill="none"
-            transform={`rotate(${rotation}, ${center}, ${center})`}
-            strokeLinecap="round"
-        />
-    );
-};
-
-const DonutChart = ({ data, colors, centerText, strokeWidth = 12 }: { data: number[], colors: string[], centerText?: string, strokeWidth?: number }) => {
-    const isDark = useColorScheme() === 'dark';
-    const total = data.reduce((acc, val) => acc + val, 0);
-    const radius = 70;
-    const center = radius + strokeWidth;
-    const progress = useSharedValue(0);
-    const { ms } = useResponsive();
-
-    useEffect(() => {
-        progress.value = 0;
-        progress.value = withTiming(1, {
-            duration: 1500,
-            easing: Easing.out(Easing.exp)
-        });
-    }, [data]);
-
-    if (total === 0) {
-        return (
-            <View style={{ width: center * 2, height: center * 2, justifyContent: 'center', alignItems: 'center' }}>
-                <Svg width={center * 2} height={center * 2}>
-                    <Circle
-                        cx={center}
-                        cy={center}
-                        r={radius}
-                        stroke={isDark ? '#334155' : '#E6E6E6'}
-                        strokeWidth={strokeWidth}
-                        fill="none"
-                    />
-                </Svg>
-                <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center' }]}>
-                    <Text style={{ fontSize: ms(24), fontWeight: '900', color: isDark ? '#FFF' : '#263238' }}>0</Text>
-                    <Text style={{ fontSize: ms(10), color: isDark ? '#94A3B8' : '#78909C', fontWeight: '700', textTransform: 'uppercase' }}>Total</Text>
-                </View>
-            </View>
-        );
-    }
-
-    const size = center * 2 + 10;
-    const actualCenter = size / 2;
-    let accumulatedAngle = 0;
-
-    return (
-        <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>
-            <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-                <G rotation="-90" origin={`${actualCenter}, ${actualCenter}`}>
-                    {data.map((value, index) => {
-                        if (value === 0) return null;
-                        const percentage = value / total;
-                        const rotation = accumulatedAngle;
-                        accumulatedAngle += percentage * 360;
-
-                        return (
-                            <DonutSegment
-                                key={index}
-                                center={actualCenter}
-                                radius={radius}
-                                strokeWidth={strokeWidth}
-                                color={colors[index]}
-                                percentage={percentage}
-                                rotation={rotation}
-                                progress={progress}
-                            />
-                        );
-                    })}
-                </G>
-            </Svg>
-            <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center' }]}>
-                <Text style={{ fontSize: ms(28), fontWeight: '900', color: isDark ? '#FFF' : '#263238' }}>{centerText ?? total}</Text>
-                <Text style={{ fontSize: ms(10), color: isDark ? '#94A3B8' : '#78909C', fontWeight: '700', textTransform: 'uppercase' }}>Total Quotes</Text>
-            </View>
-        </View>
-    );
-};
 
 
 
@@ -185,16 +78,10 @@ export default function HomeScreen() {
     const pendingQuotes = Object.entries(statsMap).find(([k]) => k.toUpperCase() === 'PENDING')?.[1]?.quotes ?? 0;
     const [lastUpdated, setLastUpdated] = useState<string>(sessionCache.home?.lastUpdated ?? '…');
 
-    const [lastSeenPendingIds, setLastSeenPendingIds] = useState<string[]>([]);
-    const lastSeenPendingIdsRef = useRef<string[]>([]);
     const [isManager, setIsManager] = useState(sessionCache.home?.isManager ?? false);
     const [hasSession, setHasSession] = useState(false);
 
     useEffect(() => { loadData(); }, []);
-
-    useEffect(() => {
-        lastSeenPendingIdsRef.current = lastSeenPendingIds;
-    }, [lastSeenPendingIds]);
 
     // Poll only while the app is actually in the foreground. Previously this
     // kept firing two requests every 30s even when backgrounded.
@@ -209,10 +96,7 @@ export default function HomeScreen() {
             // that meant a fresh network request plus a burst of separate
             // notifications every half-minute. 3 minutes keeps the dashboard
             // reasonably current without hammering battery/network.
-            interval = setInterval(() => {
-                fetchStats();
-                checkForNewPending(false);
-            }, 180000);
+            interval = setInterval(fetchStats, 180000);
         };
 
         const stop = () => {
@@ -238,19 +122,10 @@ export default function HomeScreen() {
         setHasSession(sessionActive);
         if (!sessionActive) return;
         await loadUserData();
-        const stored = await SecureStore.getItemAsync('last_seen_pending_ids');
-        if (stored) {
-            try {
-                const parsed = JSON.parse(stored);
-                setLastSeenPendingIds(parsed);
-                lastSeenPendingIdsRef.current = parsed;
-            } catch (e) { }
-        }
         // Everything above is read from the phone, so the screen can show now.
         // Figures from ERPNext fill in when they arrive (or update the cached ones).
         setLoading(false);
         await fetchStats();
-        await checkForNewPending(true);
     };
 
     const checkSession = async () => {
@@ -264,7 +139,7 @@ export default function HomeScreen() {
 
     const onRefresh = async () => {
         setRefreshing(true);
-        await Promise.all([fetchStats(), checkForNewPending(false)]);
+        await fetchStats();
         setRefreshing(false);
     };
 
@@ -292,14 +167,6 @@ export default function HomeScreen() {
             if (!sessionCookies) { router.replace('/'); return; }
 
             const res = await apiPost(apiUrl('/api/method/get_dashboard_stats'), {}, sessionCookies);
-
-            if (res.status === 401 || res.status === 403) {
-                console.log('[Home] Session expired, logging out...');
-                await SecureStore.deleteItemAsync('session_cookies');
-                clearSessionCaches();
-                router.replace('/');
-                return;
-            }
 
             if (!res.ok) {
                 console.warn('[Home] Stats fetch failed with status:', res.status);
@@ -377,46 +244,6 @@ export default function HomeScreen() {
         }
     };
 
-    const checkForNewPending = async (isInitialLoad = false) => {
-        try {
-            const sessionCookies = await SecureStore.getItemAsync('session_cookies');
-            if (!sessionCookies) return;
-
-            const res = await apiPost(apiUrl('/api/method/get_quote_resource'), {}, sessionCookies);
-            const data: any = res.data;
-
-            let quotes: any[] = [];
-            if (data && data.message && data.message.success && Array.isArray(data.message.data)) {
-                quotes = data.message.data;
-            }
-
-            if (quotes && quotes.length > 0) {
-                const currentPendingIds = quotes.map((q: any) => q.name);
-
-                // Always read from SecureStore to avoid race conditions with state/ref
-                const stored = await SecureStore.getItemAsync('last_seen_pending_ids');
-                const previousIds: string[] = stored ? JSON.parse(stored) : [];
-
-                // Skip notifications on initial load to avoid "Dashboard Notification" annoyance
-                // Local notification removed — FCM push (sent server-side only to the
-                // assigned quotation_approver's device) handles alerting the right person.
-                // Posting a local notification here fired for every user whose poll
-                // happened to surface a pending quote, regardless of whether they were
-                // the approver.
-
-                // Store every ID seen this poll, not a truncated slice — a cap
-                // here (there used to be one, capped to the first 50) meant
-                // every quote past the cap was permanently treated as "new"
-                // on every subsequent poll, since it could never be found in
-                // the stored list again.
-                setLastSeenPendingIds(currentPendingIds);
-                lastSeenPendingIdsRef.current = currentPendingIds;
-                await SecureStore.setItemAsync('last_seen_pending_ids', JSON.stringify(currentPendingIds));
-            }
-        } catch (error) { }
-    };
-
-
     const handleLogout = async () => {
         Alert.alert('Logout', 'Are you sure?', [
             { text: 'Cancel', style: 'cancel' },
@@ -428,7 +255,7 @@ export default function HomeScreen() {
                     // device inherited the previous user's permissions if its
                     // profile fetch failed.
                     await signOut();
-                    router.replace('/');
+                    toLogin(router);
                 }
             }
         ]);
@@ -597,11 +424,12 @@ export default function HomeScreen() {
                             {([
                                 { label: 'LEDGER PDF', sub: 'Sales & receipts, 1 April to today', icon: 'list', from: '#3A413C', to: '#1F2421', kind: 'ledger' },
                                 { label: 'OUTSTANDING PDF', sub: 'Unpaid bills', icon: 'time', from: '#F2B134', to: '#D99A14', kind: 'outstanding' },
+                                { label: 'TOTAL OUTSTANDING', sub: 'Salesperson wise, by year and month', icon: 'cash', from: '#5B95C6', to: '#3E7CB1', route: '/total-outstanding' },
                             ]).map((item, i) => (
-                                <Animated.View key={item.kind} entering={firstVisit ? enterItem(6) : undefined}>
+                                <Animated.View key={item.label} entering={firstVisit ? enterItem(6) : undefined}>
                                     <Tappable
                                         style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                                        onPress={() => router.push({ pathname: '/customer-statement', params: { kind: item.kind } } as any)}
+                                        onPress={() => router.push((item.route ?? { pathname: '/customer-statement', params: { kind: item.kind } }) as any)}
                                     >
                                         <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
                                         <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>

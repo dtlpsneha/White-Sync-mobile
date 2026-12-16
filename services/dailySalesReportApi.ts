@@ -115,10 +115,17 @@ export const RESTRICTED_EXECUTIVE_NAMES: Record<string, string> = {
     'sales4@whitenco.net': 'S.Manikandan',
 };
 
-/** Returns the logged-in user's own Approving Authority display name if they're one of the four restricted executives, else null. */
+/** Stands in for the name when the phone does not know who is signed in: it matches no one, so nothing is shown. */
+export const UNKNOWN_EXECUTIVE = 'Unknown user';
+
+/**
+ * The logged-in user's own Approving Authority display name if they're one of the four
+ * restricted executives, else null (sees everyone). Fails closed: if the phone has no
+ * user id, the user is treated as restricted to no one rather than shown everyone.
+ */
 export async function getOwnRestrictedExecutiveName(): Promise<string | null> {
-    const userId = await SecureStore.getItemAsync('user_id');
-    if (!userId) return null;
+    const userId = ((await SecureStore.getItemAsync('user_id')) || '').trim().toLowerCase();
+    if (!userId) return UNKNOWN_EXECUTIVE;
     return RESTRICTED_EXECUTIVE_NAMES[userId] || null;
 }
 

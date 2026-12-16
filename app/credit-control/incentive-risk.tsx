@@ -35,7 +35,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
@@ -107,6 +107,9 @@ export default function IncentiveRiskScreen() {
     const [query, setQuery] = useState('');
     const [level, setLevel] = useState<RiskLevel | 'Gain' | 'All'>('All');
     const [person, setPerson] = useState<string>('All');
+    const [extra, setExtra] = useState<'team' | 'predict' | 'alerts' | null>(null);
+    // The Team tab always lists everyone; the chosen salesperson still filters the other tabs.
+    const shownPerson = extra === 'team' ? 'All' : person;
     const [sort, setSort] = useState<Sort>('soonest');
     const [soon, setSoon] = useState(false);
     const [view, setView] = useState<View_>('invoices');
@@ -195,10 +198,10 @@ export default function IncentiveRiskScreen() {
     // Everything but the level filter and the "soon" shortcut, so their counts stay honest.
     const refAsOf = data?.as_of ?? toIsoDate(new Date());
     const dateFilteredRows = useMemo(() => (data?.rows ?? []).filter(r =>
-        (person === 'All' || r.salesperson === person)
+        (shownPerson === 'All' || r.salesperson === shownPerson)
         && inDateRange(shiftDays(refAsOf, -r.days_elapsed), fromDate, toDate)
         && !(ahead > 0 && selectedInvoices.length === 0 && todayInvoices && !todayInvoices.has(r.invoice))),
-        [data, person, refAsOf, fromDate, toDate, ahead, selectedInvoices, todayInvoices]);
+        [data, shownPerson, refAsOf, fromDate, toDate, ahead, selectedInvoices, todayInvoices]);
 
     const invoiceOptions = useMemo(() => {
         const map = new Map<string, { invoice: string; customer: string; amount: number; risk_level: RiskLevel; days_remaining: number }>();
@@ -306,7 +309,6 @@ export default function IncentiveRiskScreen() {
     // The five sections along the top. Overview and Invoices are the dashboard and the list;
     // Team, AI Predictions and Alerts open their own page in place of them.
     type Section = 'overview' | 'invoices' | 'team' | 'predict' | 'alerts';
-    const [extra, setExtra] = useState<'team' | 'predict' | 'alerts' | null>(null);
     const section: Section = extra ?? (listOpen ? 'invoices' : 'overview');
     const SECTIONS: { key: Section; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
         { key: 'overview', label: 'Overview', icon: 'grid-outline' },
@@ -374,8 +376,11 @@ export default function IncentiveRiskScreen() {
         if (router.canGoBack()) router.back(); else router.replace('/home' as any);
     };
 
+    // Only while this screen is in front: a customer page opened on top handles its own back.
+    const navigation = useNavigation();
     useEffect(() => {
         const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (!navigation.isFocused()) return false;
             if (invoiceModalOpen) { setInvoiceModalOpen(false); return true; }
             if (dateModalOpen) { setDateModalOpen(false); return true; }
             if (filtersOpen) { setFiltersOpen(false); return true; }
@@ -384,7 +389,7 @@ export default function IncentiveRiskScreen() {
             return false;
         });
         return () => sub.remove();
-    }, [invoiceModalOpen, dateModalOpen, filtersOpen, listOpen, closeList, extra]);
+    }, [invoiceModalOpen, dateModalOpen, filtersOpen, listOpen, closeList, extra, navigation]);
 
     const clear = () => { setQuery(''); setLevel('All'); setPerson('All'); setSoon(false); setFromDate(null); setToDate(null); setSelectedInvoices([]); };
     const openCustomer = (name: string) =>
@@ -586,7 +591,7 @@ export default function IncentiveRiskScreen() {
                 >
                     <BandStats items={[
                         { label: 'Can still earn', value: data ? money(baseValueSaveable) : '—', color: SOFT_MINT, flex: 1.45, onPress: () => openStage('All') },
-                        { label: 'Outstanding', value: data ? money(baseOutstanding) : '—', color: OUTSTANDING_RED, flex: 1.2, onPress: () => openStage('All') },
+                        { label: 'Outstanding', note: 'If Collected', value: data ? money(baseOutstanding) : '—', color: OUTSTANDING_RED, flex: 1.2, onPress: () => openStage('All') },
                         { label: `Missed · ${baseLostInvoices}`, value: data ? money(baseValueLost) : '—', color: SOFT_ROSE, flex: 1.2, onPress: () => openStage('Lost') },
                     ]} />
                 </ScreenHeader>
@@ -697,12 +702,23 @@ export default function IncentiveRiskScreen() {
                                         {invoiceCount(c.rows)} {invoiceCount(c.rows) === 1 ? 'invoice' : 'invoices'}
                                     </Text>
                                 </View>
-                                <View style={{ alignItems: 'flex-end' }}>
-                                    <Text style={[styles.pageAmount, { color: earnTone }]}>{money(c.atRisk - c.atRiskBy.Lost)}</Text>
-                                    <Text style={[styles.pageSub, { color: colors.textSecondary }]}>can still earn · {money(c.atRiskBy.Lost)} missed</Text>
-                                </View>
                                 <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
                             </View>
+                            <View style={styles.teamFigures}>
+                                {[
+                                    { label: 'Can Be Added', value: c.atRisk - c.atRiskBy.Lost, note: 'Approx.', tone: earnTone },
+                                    { label: 'Outstanding', value: c.rows.reduce((t, x) => t + x.sales, 0), note: 'If Collected', tone: colors.danger },
+                                ].map(f => (
+                                    <View key={f.label} style={[styles.teamFigure, { backgroundColor: colors.surfaceSecondary }]}>
+                                        <Text style={[styles.pageSub, { color: colors.textSecondary, marginTop: 0 }]}>{f.label}</Text>
+                                        <Text style={[styles.pageAmount, { color: f.tone }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{money(f.value)}</Text>
+                                        <Text style={[styles.pageSub, { color: colors.textSecondary, marginTop: 0 }]}>{f.note}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                            {c.atRiskBy.Lost > 0 && (
+                                <Text style={[styles.pageSub, { color: colors.textSecondary, marginTop: 0 }]}>{money(c.atRiskBy.Lost)} missed</Text>
+                            )}
                             <LevelBar parts={c.count} theme={theme} colors={colors} />
                         </TouchableOpacity>
                     ))}
@@ -991,6 +1007,7 @@ export default function IncentiveRiskScreen() {
                     sections={groups}
                     keyExtractor={r => r.id}
                     stickySectionHeadersEnabled
+                    removeClippedSubviews={false}
                     keyboardShouldPersistTaps="handled"
                     contentContainerStyle={styles.list}
                     refreshControl={refresh}
@@ -1323,6 +1340,8 @@ const styles = StyleSheet.create({
     // Page 1: Small Dashboard
     dashBody: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 48, gap: 12 },
     dashHeading: { fontSize: 11.5, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 4 },
+    teamFigures: { flexDirection: 'row', gap: 8 },
+    teamFigure: { flex: 1, borderRadius: Radius.md, paddingVertical: 8, paddingHorizontal: 10, gap: 2 },
     summaryCard: { borderWidth: 1, borderRadius: Radius.lg, padding: 14, gap: 12 },
     summaryTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     summaryIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },

@@ -41,7 +41,9 @@ const TABS: { tab: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] 
     { tab: 'open', label: 'Open', icon: 'time' },
     { tab: 'sent', label: 'Sent', icon: 'paper-plane' },
 ];
-const POLL_MS = 6000; // the chat checks for new posts this often while it is open
+// The chat checks for new posts this often while it is open. A Team alert, or coming back
+// to the app, refreshes at once, so a slower check costs little and saves battery and data.
+const POLL_MS = 15000;
 const SEEN_KEY = 'team_seen_mine';
 /** Posts by the same person this close together sit under one name, as in WhatsApp. */
 const GROUP_GAP_MS = 10 * 60 * 1000;
@@ -78,6 +80,14 @@ export default function TeamScreen() {
     const session = useRef(0);
     const [sessionTick, setSessionTick] = useState(0);
 
+    const peopleLoaded = useRef(false);
+    const loadPeople = useCallback(() => {
+        const gen = session.current;
+        team.people().then(r => {
+            if (r.ok && gen === session.current) { peopleLoaded.current = true; setPeople(r.data); }
+        });
+    }, []);
+
     const loadChat = useCallback(async () => {
         const gen = session.current;
         const r = await team.jobs('feed');
@@ -94,7 +104,7 @@ export default function TeamScreen() {
         const r = await team.jobs(which as JobView);
         if (gen !== session.current) return null;
         if (!r.ok) return r.error;
-        if (tabRef.current === which) setList(r.data.jobs);
+        if (tabRef.current === which) setList(prev => (sameJobs(prev, r.data.jobs) ? prev : r.data.jobs));
         return null;
     }, []);
 
@@ -102,29 +112,32 @@ export default function TeamScreen() {
         const gen = session.current;
         const r = await team.jobs('mine');
         if (gen === session.current && r.ok) {
-            setMine(r.data.jobs);
+            setMine(prev => (prev && sameJobs(prev, r.data.jobs) ? prev : r.data.jobs));
+            // The "Mine" tab shows the same list: no second request for it.
+            if (tabRef.current === 'mine') setList(prev => (sameJobs(prev, r.data.jobs) ? prev : r.data.jobs));
             await announceNew(r.data.jobs);
         }
     }, []);
 
     const refresh = useCallback(async () => {
         const which = tabRef.current;
+        // Who I am: asked again until it arrives (a first try while offline must not leave
+        // my own posts looking like other people's for the rest of the visit).
+        if (!peopleLoaded.current) loadPeople();
         const [err, , direct] = await Promise.all([
-            which === 'chat' ? loadChat() : loadList(which), loadMine(), checkDirect()]);
+            which === 'chat' ? loadChat() : which === 'mine' ? Promise.resolve(null) : loadList(which), loadMine(), checkDirect()]);
         if (direct) setDirectUnread(direct.unread);
         setError(err);
         setLoading(false);
         setRefreshing(false);
-    }, [loadChat, loadList, loadMine]);
+    }, [loadChat, loadList, loadMine, loadPeople]);
 
     // Who I am comes from the people list: loaded again for each session, never kept from the last one.
-    useEffect(() => {
-        const gen = session.current;
-        team.people().then(r => { if (r.ok && gen === session.current) setPeople(r.data); });
-    }, [sessionTick]);
+    useEffect(() => { loadPeople(); }, [sessionTick, loadPeople]);
 
     useEffect(() => onSessionEnd(() => {
         session.current += 1;
+        peopleLoaded.current = false;
         setChat([]); setOlder(null); setList([]); setMine(null); setPeople(null); setError(null); setDirectUnread(0);
         setLoading(true);
         setSessionTick(t => t + 1);
@@ -396,6 +409,11 @@ function mergeNewestFirst(a: Job[], b: Job[], complete = false): Job[] {
     return [...byId.values()].sort((x, y) => (x.created_at < y.created_at ? 1 : -1));
 }
 
+/** Same jobs, same content: keep the list on screen as it is. */
+function sameJobs(a: Job[], b: Job[]): boolean {
+    return a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
+}
+
 /** The inverted list's rows: posts newest first, a day label after each day's oldest post. */
 function chatItems(jobs: Job[]): ChatItem[] {
     const items: ChatItem[] = [];
@@ -416,7 +434,12 @@ function chatItems(jobs: Job[]): ChatItem[] {
  * app being open or in the background. What has been seen is kept per ERPNext session, so a
  * different person logging in on this phone is not alerted to someone else's backlog.
  */
+let lastAnnounced = '';
+onSessionEnd(() => { lastAnnounced = ''; });
 async function announceNew(mineJobs: Job[]): Promise<void> {
+    // Same jobs as the last check: nothing new, so no secure-storage reads or writes.
+    const key = mineJobs.map(j => j.id).join(',');
+    if (key === lastAnnounced) return;
     try {
         const [raw, sid] = await Promise.all([SecureStore.getItemAsync(SEEN_KEY), erpSession()]);
         const ids = mineJobs.map(j => j.id);
@@ -437,6 +460,7 @@ async function announceNew(mineJobs: Job[]): Promise<void> {
                 job.body || job.customer_hint || 'A new job for you', { teamJobId: job.id });
         }
         await SecureStore.setItemAsync(SEEN_KEY, JSON.stringify({ sid, ids: ids.slice(0, 200) }));
+        lastAnnounced = key;
     } catch {
         // an alert that could not be shown is not a reason to break the list
     }

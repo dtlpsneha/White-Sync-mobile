@@ -38,16 +38,22 @@ export default function DirectThreadScreen() {
     // Answers still on their way from a thread that is no longer on screen are dropped.
     const gen = useRef(0);
 
+    // Bumped by each send or delete here: a poll that started before it is dropped, so a sent
+    // message does not vanish and a deleted one does not come back.
+    const writes = useRef(0);
+
     const load = useCallback(async () => {
         if (!id) return;
         const mine = gen.current;
+        const w = writes.current;
         const r = await direct.thread(String(id));
-        if (mine !== gen.current) return;
+        if (mine !== gen.current || w !== writes.current) return;
         setLoading(false);
         if (!r.ok) { setError(r.error); return; }
         setError(null);
         setName(n => r.data.name || n);
-        setMessages(r.data.messages);
+        // Unchanged: keep the same list, so the thread is not drawn again for nothing.
+        setMessages(prev => (JSON.stringify(prev) === JSON.stringify(r.data.messages) ? prev : r.data.messages));
         // Reading it: what they sent is marked read, once per poll that finds something new.
         if (r.data.messages.some(m => !m.from_me && !m.read)) direct.read(String(id));
     }, [id]);
@@ -65,6 +71,7 @@ export default function DirectThreadScreen() {
     const send = async (text: string, file: PickedFile | null) => {
         const r = await direct.send(String(id), text, file);
         if (!r.ok) { Alert.alert('Not sent', r.error); return false; }
+        writes.current += 1;
         setMessages(prev => [...prev, r.data]);
         setTimeout(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }), 50);
         return true;
@@ -77,6 +84,7 @@ export default function DirectThreadScreen() {
             text: 'Delete', style: 'destructive', onPress: async () => {
                 const r = await direct.remove(m.id);
                 if (!r.ok) { Alert.alert('Not deleted', r.error); return; }
+                writes.current += 1;
                 setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, deleted: true, text: '', file: null } : x)));
             },
         },

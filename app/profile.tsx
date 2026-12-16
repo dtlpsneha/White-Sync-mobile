@@ -12,7 +12,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { BandChips, SectionCard } from '@/components/ui/Midnight';
 import Animated from 'react-native-reanimated';
 import { enterSection } from '@/constants/motion';
-import { signOut } from '@/utils/signOut';
+import { signOut, toLogin } from '@/utils/signOut';
 
 /** The real version from app.json, e.g. "1.0.1 (build 3)". */
 function appVersion(): string {
@@ -75,7 +75,7 @@ export default function ProfileScreen() {
                 style: 'destructive',
                 onPress: async () => {
                     await signOut();
-                    router.replace('/');
+                    toLogin(router);
                 }
             }
         ]);

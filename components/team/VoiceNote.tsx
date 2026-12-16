@@ -22,15 +22,18 @@ export function VoiceNote({ voice, colors, tint }: {
     const status = useAudioPlayerStatus(player);
     const [ready, setReady] = useState(false);
 
+    // Keyed on the recording's address, not the voice object: every chat poll hands over a
+    // new object for the same note, which used to reload (and reset) the audio each time.
+    const url = voice.url;
     useEffect(() => {
         let live = true;
-        team.voiceSource(voice).then(src => {
+        team.voiceSource({ url }).then(src => {
             if (!live) return;
             player.replace(src);
             setReady(true);
         });
         return () => { live = false; };
-    }, [voice, player]);
+    }, [url, player]);
 
     // Back to the start once it has played through, so the next tap plays it again.
     useEffect(() => {

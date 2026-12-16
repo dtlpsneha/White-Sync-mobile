@@ -45,7 +45,6 @@
     },
     "plugins": [
       "expo-router",
-      "expo-web-browser",
       "expo-task-manager",
       [
         "expo-audio",

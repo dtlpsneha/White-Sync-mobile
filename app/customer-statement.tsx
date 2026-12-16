@@ -26,6 +26,8 @@ import {
  * Home > Customer Statements. Pick a customer, then view the Outstanding or
  * Ledger PDF built from ERP (fiscal year start to today) and download it.
  */
+const MAX_RESULTS = 50;
+
 export default function CustomerStatementScreen() {
     const { kind: kindParam } = useLocalSearchParams();
     const kind: StatementKind = kindParam === 'ledger' ? 'ledger' : 'outstanding';
@@ -63,9 +65,12 @@ export default function CustomerStatementScreen() {
         let cancelled = false;
         (async () => {
             setLoadingList(true);
-            const used = await getUsedCustomers({ fromDate: '2024-01-01', toDate: localTodayIso() });
-            // Only enabled customers in ERP are listed.
-            const enabled = used.ok ? await getEnabledCustomerNames() : null;
+            // Both read at once (they used to wait on each other). Only enabled customers are listed.
+            const [used, enabledAll] = await Promise.all([
+                getUsedCustomers({ fromDate: '2024-01-01', toDate: localTodayIso() }),
+                getEnabledCustomerNames(),
+            ]);
+            const enabled = used.ok ? enabledAll : null;
             if (cancelled) return;
             // A failed load used to look like "no customers": say so and offer Retry.
             setListError(used.ok && enabled ? null : 'Could not load the customer list. Check the connection.');
@@ -301,7 +306,8 @@ export default function CustomerStatementScreen() {
                         </TouchableOpacity>
                     ) : null}
 
-                    {results.map(c => (
+                    {/* At most 50 rows: one typed letter can match hundreds, all drawn at once. */}
+                    {results.slice(0, MAX_RESULTS).map(c => (
                         <TouchableOpacity
                             key={c.name}
                             style={[styles.row, Shadow.card(theme), { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -313,6 +319,12 @@ export default function CustomerStatementScreen() {
                             <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
                         </TouchableOpacity>
                     ))}
+
+                    {results.length > MAX_RESULTS && (
+                        <Text style={[styles.hint, { color: colors.textSecondary, marginTop: 8 }]}>
+                            Showing {MAX_RESULTS} of {results.length}. Type more of the name to narrow it down.
+                        </Text>
+                    )}
 
                     {!query.trim() && (
                         <Text style={[styles.hint, { color: colors.textSecondary, marginTop: 8 }]}>Type a customer name or ID to search.</Text>

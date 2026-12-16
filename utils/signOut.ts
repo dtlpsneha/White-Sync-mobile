@@ -26,3 +26,9 @@ export async function signOut(tellServer = true): Promise<void> {
     await Promise.all(KEYS.map(k => SecureStore.deleteItemAsync(k).catch(() => undefined)));
     clearSessionCaches();
 }
+
+/** Opens login with nothing underneath it, so Back cannot return to the last person's screens. */
+export function toLogin(router: { canDismiss(): boolean; dismissAll(): void; replace(href: any): void }) {
+    try { if (router.canDismiss()) router.dismissAll(); } catch { /* nothing to close */ }
+    router.replace('/');
+}

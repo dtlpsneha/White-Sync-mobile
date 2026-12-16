@@ -18,15 +18,21 @@ export const BO_EXECUTIVES = ['Gayathri', 'Sandhiya', 'Narayanan'];
 const SERIES: Record<string, Record<RequestType, string>> = {
     HABASIT: { quotation: 'HAB/WC/2026-27/Q-', proforma: 'HAB/WC/2026-27/P-' },
     PRECITEX: { quotation: 'PRE/WC/2026-27/', proforma: 'PRE/WC/2026-27/-P' },
-    INSPIRON: { quotation: 'INSP/WC/2026-27/', proforma: 'SAL-PRF-.YYYY.-' },
+    // Proforma series as in ERP's "New Quotation" picker (Quotation New Type Picker).
+    INSPIRON: { quotation: 'INSP/WC/2026-27/', proforma: 'INSP/WC/2026-27/' },
     SUPREME: { quotation: 'SUP/WC/LET/2026-2027/', proforma: 'SUP/WC/LET/2026-2027/P-' },
     STERLING: { quotation: 'SEI/QTN/2026-27/', proforma: 'SEI/Proforma/2026-27/' },
-    WHITENCO: { quotation: 'WC/2026-27/-', proforma: 'SAL-PRF-.YYYY.-' },
+    WHITENCO: { quotation: 'WC/2026-27/-', proforma: 'WC/2026-27/-' },
     RMP: { quotation: 'RMP/WC/2026-27/', proforma: 'SAL-PRF-.YYYY.-' },
 };
 
 /** Naming series for "From White & Co" Quotations and Proformas (as shown in ERP's White & Co chooser). */
 const WHITE_CO_SERIES = 'WC/2026-27/-';
+
+/** The naming series a draft will get for this brand and type. Used for the draft and shown on screen. */
+export function seriesFor(brand: string, type: RequestType, whiteCo: boolean): string {
+    return whiteCo ? WHITE_CO_SERIES : (SERIES[brand]?.[type] ?? '');
+}
 
 /** ERP print formats for White & Co Quotation and Proforma (first entry in ERP's picker for each). */
 export const WHITE_CO_PRINT = { quotation: 'Precitex', proforma: 'Proforma Invoice Precitex' };
@@ -57,6 +63,28 @@ export async function searchItemsByBrand(brand: string, query: string): Promise<
     const res = await apiGet(apiUrl(`/api/resource/Item?${qs}`), await session());
     if (!res.ok) return [];
     return ((res.data as any)?.data || []) as RequestItem[];
+}
+
+/** All of one brand's items, read once and then searched on the phone. Throws when ERP can't be read. */
+export async function loadBrandItems(brand: string): Promise<RequestItem[]> {
+    const filters = [['brand', '=', brand], ['disabled', '=', 0], ['has_variants', '=', 0]];
+    const qs =
+        `fields=${encodeURIComponent(JSON.stringify(['item_code', 'item_name', 'stock_uom']))}` +
+        `&filters=${encodeURIComponent(JSON.stringify(filters))}` +
+        `&order_by=${encodeURIComponent('item_name asc')}` +
+        `&limit_page_length=0`;
+    const res = await apiGet(apiUrl(`/api/resource/Item?${qs}`), await session());
+    if (!res.ok) throw new Error(erpErrorText(res.data) || 'Could not read the items from ERP.');
+    return ((res.data as any)?.data || []) as RequestItem[];
+}
+
+/** Items whose name or code holds every typed word, in any order. */
+export function matchItems(items: RequestItem[], query: string): RequestItem[] {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return items.filter(i => {
+        const text = `${i.item_name} ${i.item_code}`.toLowerCase();
+        return words.every(w => text.includes(w));
+    });
 }
 
 /** Frappe puts errors in _server_messages (a JSON-encoded list of JSON messages). Pull out readable text. */
@@ -108,7 +136,7 @@ export async function createRequestDraft(p: {
         company: 'White & Co.',
         currency: 'INR',
         selling_price_list: 'Standard Selling',
-        naming_series: p.whiteCoSeries ? WHITE_CO_SERIES : SERIES[p.brand][p.type],
+        naming_series: seriesFor(p.brand, p.type, !!p.whiteCoSeries),
         // "From White & Co" drafts get ERP's White & Co print formats (the same ones ERP's picker offers).
         ...(p.whiteCoSeries ? { print_format: p.type === 'quotation' ? WHITE_CO_PRINT.quotation : WHITE_CO_PRINT.proforma } : {}),
         brand: p.brand,
@@ -137,8 +165,15 @@ const BRAND_LABELS: Record<string, string> = { WHITENCO: 'White & Co', RMP: 'RMP
 export const brandLabel = (brand: string) =>
     BRAND_LABELS[brand] || brand.charAt(0).toUpperCase() + brand.slice(1).toLowerCase();
 
-/** Address that receives every mobile quotation request. */
+/** Address that receives every mobile quotation request (copied). */
 export const HOS_EMAIL = 'hos@whitenco.net';
+/** Sales CBE mailbox: the To address of every mobile quotation request. */
+export const SALES_CBE_EMAIL = 'sales-cbe@whitenco.net';
+
+/** Who gets a mobile quotation request: To the Sales CBE mailbox, CC HOS and the logged-in user. */
+export function quotationRecipients(senderEmail: string): { to: string; cc: string[] } {
+    return { to: SALES_CBE_EMAIL, cc: [...new Set([HOS_EMAIL, senderEmail].filter(Boolean))] };
+}
 
 /**
  * Emails a saved Draft to the HOS address, using ERP's own mail sender and
@@ -175,7 +210,7 @@ export async function emailQuotationToSales(p: {
     // source ("From White & Co" / "Direct Supplier") are in the sentence, the BO line is not repeated.
     const content =
         `<p>Dear ${p.boExecutive ? esc(p.boExecutive) : 'Sir/Madam'},</p>` +
-        `<p>Please send ${esc(brandLabel(p.brand))} ${p.typeLabel === 'Proforma' ? 'Proforma' : 'Quotation'} (${esc(p.sourceLabel)})${p.lines.length ? ' for the following item(s)' : ''}.</p>` +
+        `<p>Please send <b>${esc(brandLabel(p.brand))}</b> ${p.typeLabel === 'Proforma' ? 'Proforma' : 'Quotation'} (${esc(p.sourceLabel).replace('White &amp; Co', '<b>White &amp; Co</b>')})${p.lines.length ? ' for the following item(s)' : ''}.</p>` +
         (p.lines.length
             ? `<table border="1" cellpadding="4" style="border-collapse:collapse"><tr><th>S.No</th><th>Item</th><th>Qty</th></tr>${itemRows}</table>`
             : '') +
@@ -191,10 +226,11 @@ export async function emailQuotationToSales(p: {
     const body = {
         doctype: 'Quotation',
         name: p.name,
-        recipients: HOS_EMAIL,
+        recipients: quotationRecipients(p.senderEmail).to,
+        cc: quotationRecipients(p.senderEmail).cc.join(','),
         sender: p.senderEmail,
         sender_full_name: 'White&Co',
-        subject: `${brandLabel(p.brand)} ${p.typeLabel} Request ${p.requestNo} (${p.sourceLabel}) on ${date} from ${p.senderName || p.senderEmail}`,
+        subject: `${brandLabel(p.brand)} ${p.typeLabel} Request on ${date} from ${who}`,
         content,
         communication_medium: 'Email',
         send_email: 1,

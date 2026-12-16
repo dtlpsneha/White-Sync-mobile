@@ -9,7 +9,7 @@
  * it is sent for approval there as today, and the job closes when it is approved.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput,
     TouchableOpacity, View,
@@ -34,6 +34,8 @@ interface Line {
     qty: string;
     rate: string;
     last?: string | null;
+    /** The rate was filled from the customer's last quote (not typed), so it goes if the customer changes. */
+    autoRate?: boolean;
     /** Where the line came from: the PO photo, or the words of a typed request. */
     fromMessage?: boolean;
     /** SmartOps' closest ERPNext item for this line: offered, never applied by itself. */
@@ -53,6 +55,7 @@ export default function QuotationScreen() {
     const [error, setError] = useState<string | null>(null);
     const [brand, setBrand] = useState<string | null>(null);
     const [customer, setCustomer] = useState<string | null>(null);
+    const customerNow = useRef<string | null>(null);
     const [lines, setLines] = useState<Line[]>([]);
     const [itemFor, setItemFor] = useState<string | null>(null);
     const [customerSearch, setCustomerSearch] = useState(false);
@@ -64,7 +67,7 @@ export default function QuotationScreen() {
             const p = r.data;
             setPlan(p);
             setBrand(p.brand ?? null);
-            if (p.customers.length === 1) setCustomer(p.customers[0].name);
+            if (p.customers.length === 1) { customerNow.current = p.customers[0].name; setCustomer(p.customers[0].name); }
             const fromPhoto = p.lines.map(l => ({
                 key: newKey(), description: l.description, item_code: l.item_code ?? '', item_name: l.item_code ?? '',
                 qty: l.qty ? String(l.qty) : '', rate: l.rate != null ? String(l.rate) : '',
@@ -88,11 +91,24 @@ export default function QuotationScreen() {
         setLines(cur => cur.map(x => asked.has(x.key) ? { ...x, last: '' } : x));
         pending.forEach(l => {
             team.lastRate(customer, l.item_code).then(r => {
+                // The customer was changed while this was asked: it is not this customer's rate.
+                if (customerNow.current !== customer) return;
                 const text = r.ok && r.data.rate != null ? `Last quoted ₹${r.data.rate.toLocaleString('en-IN')} on ${r.data.date}` : null;
-                setLines(cur => cur.map(x => x.key === l.key ? { ...x, last: text, rate: x.rate || (r.ok && r.data.rate != null ? String(r.data.rate) : '') } : x));
+                const auto = r.ok && r.data.rate != null ? String(r.data.rate) : '';
+                setLines(cur => cur.map(x => x.key === l.key && x.item_code === l.item_code
+                    ? { ...x, last: text, rate: x.rate || auto, autoRate: x.rate ? x.autoRate : !!auto }
+                    : x));
             });
         });
     }, [customer, lines]);
+
+    /** Another customer: rates filled from the previous customer's quotes are cleared and asked again. */
+    const selectCustomer = (name: string) => {
+        if (name === customer) return;
+        customerNow.current = name;
+        setCustomer(name);
+        setLines(cur => cur.map(l => ({ ...l, last: undefined, rate: l.autoRate ? '' : l.rate, autoRate: false })));
+    };
 
     const update = (key: string, change: Partial<Line>) =>
         setLines(cur => cur.map(l => l.key === key ? { ...l, ...change } : l));
@@ -171,7 +187,7 @@ export default function QuotationScreen() {
                 {plan.customers.map(c => {
                     const on = c.name === customer;
                     return (
-                        <TouchableOpacity key={c.name} onPress={() => setCustomer(c.name)}
+                        <TouchableOpacity key={c.name} onPress={() => selectCustomer(c.name)}
                             style={[styles.option, { borderColor: on ? tint : colors.border, backgroundColor: colors.surface }]}>
                             <Ionicons name={on ? 'radio-button-on' : 'radio-button-off'} size={20} color={on ? tint : colors.textSecondary} />
                             <Text style={{ color: colors.text, fontWeight: on ? '800' : '600', flex: 1 }}>{c.customer_name}</Text>
@@ -238,7 +254,7 @@ export default function QuotationScreen() {
                                 value={l.qty} onChangeText={v => update(l.key, { qty: v })} />
                             <TextInput style={[styles.input, { color: colors.text, borderColor: colors.border, flex: 1.4 }]}
                                 placeholder="Rate (blank = price list)" placeholderTextColor={colors.placeholder} keyboardType="decimal-pad"
-                                value={l.rate} onChangeText={v => update(l.key, { rate: v })} />
+                                value={l.rate} onChangeText={v => update(l.key, { rate: v, autoRate: false })} />
                         </View>
                         {!!l.last && <Text style={{ color: colors.info, fontSize: 12, fontWeight: '700' }}>{l.last}</Text>}
                     </View>
@@ -263,7 +279,7 @@ export default function QuotationScreen() {
                 onClose={() => setItemFor(null)} />
             <SearchSheet visible={customerSearch} title="Customer" initial={plan.customer_query ?? ''}
                 search={searchCustomerOptions}
-                onPick={o => { setCustomer(o.value); setLines(cur => cur.map(l => ({ ...l, last: undefined }))); }}
+                onPick={o => selectCustomer(o.value)}
                 onClose={() => setCustomerSearch(false)} />
         </KeyboardAvoidingView>
     );

@@ -28,7 +28,7 @@ export type StockData = {
 const session = () => SecureStore.getItemAsync('session_cookies');
 
 /** `parent` is needed to read a child table (e.g. List Price History) on its own; ERP refuses it otherwise. */
-async function listDocs(doctype: string, fields: string[], filters: any[] = [], parent = ''): Promise<any[]> {
+export async function listDocs(doctype: string, fields: string[], filters: any[] = [], parent = ''): Promise<any[]> {
     const qs =
         `fields=${encodeURIComponent(JSON.stringify(fields))}` +
         (filters.length ? `&filters=${encodeURIComponent(JSON.stringify(filters))}` : '') +
@@ -39,13 +39,15 @@ async function listDocs(doctype: string, fields: string[], filters: any[] = [], 
     return (res.data as any)?.data || [];
 }
 
-/** The JSON saved in an ERP Note with this title, or {} if it is missing. */
+/** The JSON saved in an ERP Note with this title, or {} if there is no such Note.
+ *  A failed read throws, so the screen can say so instead of showing an empty list. */
 async function noteJson(title: string): Promise<any> {
+    const rows = await listDocs('Note', ['content'], [['title', '=', title]]);
+    if (!rows[0]?.content) return {};
     try {
-        const rows = await listDocs('Note', ['content'], [['title', '=', title]]);
-        return rows[0]?.content ? JSON.parse(rows[0].content) : {};
+        return JSON.parse(rows[0].content);
     } catch {
-        return {};
+        throw new Error(`The "${title}" data in ERP could not be read.`);
     }
 }
 
@@ -128,9 +130,10 @@ export async function loadBankLines(ymd: string): Promise<BankLine[]> {
 }
 
 /** Customer / sales-executive lookup used for the Executive column (matches the ERP tab). */
-export async function loadExecutiveMap(): Promise<Record<string, string>> {
+export async function loadExecutiveMap(customerList?: any[]): Promise<Record<string, string>> {
     // Each lookup stands alone: one that fails must not blank the whole column.
-    const customers: any[] = await listDocs('Customer', ['name', 'customer_name', 'sales_executive', 'disabled']).catch(() => []);
+    // A caller that already read the Customer list (with sales_executive) passes it in.
+    const customers: any[] = customerList ?? await listDocs('Customer', ['name', 'customer_name', 'sales_executive', 'disabled']).catch(() => []);
     if (!customers.length) return {};
 
     // Only some accounts may read the Approving Authority list (e.g. sales4 cannot).

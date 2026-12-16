@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,6 +24,7 @@ export default function CompletionReportScreen() {
     const [editing, setEditing] = useState(false);
     const [loaded, setLoaded] = useState(false);
     const [saving, setSaving] = useState(false);
+    const busy = useRef(false);
 
     useEffect(() => {
         getVisit(String(id)).then(v => {
@@ -77,9 +78,14 @@ export default function CompletionReportScreen() {
     };
 
     const save = async () => {
-        if (!visit || saving) return; // a double tap must not create two ERP visits
+        if (!visit || busy.current) return; // a double tap must not create two ERP visits
+        busy.current = true;
         setSaving(true);
         try {
+            // A sync on the list screen may have sent this visit since it was opened here:
+            // take its ERP record, or this save would create a second one.
+            const stored = await getVisit(visit.id);
+            const base = stored ? { ...visit, erp_name: stored.erp_name ?? visit.erp_name, team_posted: stored.team_posted ?? visit.team_posted } : visit;
             const customers = entries.map(e => e.customer);
             const fromEntries = entries.map(e => e.customer_id).filter((x): x is string => !!x);
             // Never wipe the ERP customers the visit already had.
@@ -89,13 +95,14 @@ export default function CompletionReportScreen() {
                 ...(visit.new_customer ?? '').split(',').map(x => x.trim()).filter(Boolean),
                 ...entries.filter(e => !e.customer_id).map(e => e.customer),
             ])).filter(n => customers.includes(n));
-            const synced = await tellTeam(await syncVisitToErp({ ...visit, customer_planned: customers, customer_ids: customerIds, new_customer: newCustomers.join(', ') || undefined, completion: entries, dirty: true, saved_at: new Date().toISOString() }));
+            const synced = await tellTeam(await syncVisitToErp({ ...base, customer_planned: customers, customer_ids: customerIds, new_customer: newCustomers.join(', ') || undefined, completion: entries, dirty: true, saved_at: new Date().toISOString() }));
             await saveVisit(synced);
             setVisit(synced);
             setEditing(false);
         } catch {
             Alert.alert('Save failed', 'Could not save the completion report.');
         } finally {
+            busy.current = false;
             setSaving(false);
         }
     };
