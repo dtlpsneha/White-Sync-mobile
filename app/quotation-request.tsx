@@ -294,7 +294,7 @@ export default function QuotationRequestScreen() {
                     keyboardShouldPersistTaps="handled"
                 >
                     <Text style={[styles.hint, styles.seriesLine, { color: colors.textSecondary }]}>
-                        Series: <Text style={{ color: colors.text, fontWeight: '800' }}>{seriesFor(brand!, type!, source === 'white') || '—'}</Text>
+                        Series: <Text style={{ color: colors.text, fontWeight: '800' }}>{seriesFor(brand!, type!) || '—'}</Text>
                     </Text>
                     <SectionCard icon="business" title="Customer" subtitle={customer ? undefined : 'Search by name (2+ letters)'}>
                         {customer ? (
