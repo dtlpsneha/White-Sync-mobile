@@ -1,5 +1,6 @@
 /**
- * Earned incentive month by month (the month the customer paid). The server gives a total and
+ * Earned incentive month by month, grouped by the invoice date's month (not the month it was paid).
+ * The server gives a total and
  * the paid-in-time invoices a page at a time, so the months are added up here from every page.
  */
 
@@ -24,7 +25,8 @@ export const monthLabel = (key: string) => `${MONTHS[Number(key.slice(5, 7)) - 1
 function byMonth(rows: IncentiveGainRow[]): EarnedMonth[] {
     const months = new Map<string, { amount: number; invoices: Set<string> }>();
     for (const r of rows) {
-        const key = (r.paid_on ?? r.invoice_date ?? '').slice(0, 7);
+        // Invoice date's month: an invoice paid in December but dated October counts under October.
+        const key = (r.invoice_date ?? '').slice(0, 7);
         if (!key) continue;
         const m = months.get(key) ?? { amount: 0, invoices: new Set<string>() };
         m.amount += r.incentive_earned;

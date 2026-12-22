@@ -922,7 +922,7 @@ export default function IncentiveRiskScreen() {
 
                     {!!earnedMonths?.length && (
                         <>
-                            <Text style={[styles.dashHeading, { color: colors.textSecondary }]}>Earned month by month</Text>
+                            <Text style={[styles.dashHeading, { color: colors.textSecondary }]}>Earned by month</Text>
                             <View style={[styles.monthCard, Shadow.card(theme), { backgroundColor: colors.surface, borderColor: colors.border }]}>
                                 {earnedMonths.map((m, i) => (
                                     <View key={m.key} style={[styles.monthRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>

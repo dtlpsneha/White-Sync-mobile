@@ -255,8 +255,8 @@ export const RISK_LEVELS: { key: RiskLevel; label: string; hex: string; rule: st
     { key: 'Warning', label: 'Heads-up', hex: '#CF9A3A', rule: '60–74 days' },
 ];
 
-/** Freight charges come out of the incentive, so every incentive amount shown is 5% less than
- * SmartOps sends. Invoice values (sales, outstanding) are not touched. */
+/** Freight charges come out of the at-risk incentive, so those amounts shown are 5% less than
+ * SmartOps sends. Earned amounts, invoice values (sales, outstanding) are not touched. */
 const FREIGHT_DEDUCTION = 0.05;
 const lessFreight = (n: number) => Math.round(n * (1 - FREIGHT_DEDUCTION) * 100) / 100;
 const lessFreightIf = (n?: number) => (n === undefined ? undefined : lessFreight(n));
@@ -266,13 +266,6 @@ const riskRow = (r: IncentiveRiskRow): IncentiveRiskRow => ({
     incentive_at_risk: lessFreight(r.incentive_at_risk),
     se_at_risk: lessFreightIf(r.se_at_risk),
     hos_at_risk: lessFreightIf(r.hos_at_risk),
-});
-
-const gainRow = (g: IncentiveGainRow): IncentiveGainRow => ({
-    ...g,
-    incentive_earned: lessFreight(g.incentive_earned),
-    se_incentive: lessFreight(g.se_incentive),
-    hos_incentive: lessFreight(g.hos_incentive),
 });
 
 /** Everyone's flagged invoices -- not narrowed to the caller's customers. Read-only. */
@@ -289,11 +282,11 @@ export async function loadIncentiveRisk(fresh = false, aheadDays = 0): Promise<C
         data: {
             ...d,
             rows: d.rows.map(riskRow),
-            gained: d.gained?.map(gainRow),
+            gained: d.gained,
             value_at_risk: lessFreight(d.value_at_risk),
             value_lost: lessFreightIf(d.value_lost),
             value_saveable: lessFreightIf(d.value_saveable),
-            value_gained: lessFreightIf(d.value_gained),
+            value_gained: d.value_gained,
         },
     };
 }
@@ -320,5 +313,5 @@ export async function loadGains(
     qs.set('offset', String(f.offset ?? 0));
     const r = await smartopsAs.get<GainPage>(`/bff/v1/payments/incentive-gain?${qs.toString()}`);
     if (!r.ok) return { ok: false, error: r.error };
-    return { ok: true, data: { ...r.data, value_gained: lessFreight(r.data.value_gained), rows: r.data.rows.map(gainRow) } };
+    return { ok: true, data: r.data };
 }
