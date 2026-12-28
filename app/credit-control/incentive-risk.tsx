@@ -37,6 +37,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
 import { Ahead, LookAheadBar, aheadLabel } from '@/components/credit/LookAheadBar';
@@ -56,7 +57,6 @@ import {
 const SOON_DAYS = 7;
 /** Soft tones for the figures on the dark header band. */
 const SOFT_MINT = '#8FD3B6';
-const SOFT_ROSE = '#D9AEB5';
 const OUTSTANDING_RED = '#FF6B6B';
 
 type Sort = 'soonest' | 'biggest';
@@ -97,6 +97,7 @@ interface Group {
 
 export default function IncentiveRiskScreen() {
     const router = useRouter();
+    const insets = useSafeAreaInsets(); // for the full-screen modals, which the root padding does not reach
     const theme = useColorScheme() ?? 'light';
     const colors = Colors[theme];
 
@@ -302,7 +303,8 @@ export default function IncentiveRiskScreen() {
     const earnTone = toneFor(theme, GAIN_LEVEL.hex);
     // Nothing left to save but some value already missed: show it as a minus instead of "nothing at risk".
     const allMissed = baseValueSaveable <= 0 && baseValueLost > 0;
-    const summaryTone = allMissed ? toneFor(theme, levelOf('Lost').hex) : earnTone;
+    // Missed (90+ days) is grey: the incentive is gone, so it is not shown in red.
+    const summaryTone = allMissed ? colors.textSecondary : earnTone;
 
     const levelName = level === 'All' ? '' : level === 'Gain' ? GAIN_LEVEL.label : levelOf(level).label;
 
@@ -592,7 +594,7 @@ export default function IncentiveRiskScreen() {
                     <BandStats items={[
                         { label: 'Can still earn', value: data ? money(baseValueSaveable) : '—', color: SOFT_MINT, flex: 1.45, onPress: () => openStage('All') },
                         { label: 'Outstanding', note: 'If Collected', value: data ? money(baseOutstanding) : '—', color: OUTSTANDING_RED, flex: 1.2, onPress: () => openStage('All') },
-                        { label: `Missed · ${baseLostInvoices}`, value: data ? money(baseValueLost) : '—', color: SOFT_ROSE, flex: 1.2, onPress: () => openStage('Lost') },
+                        { label: `Missed · ${baseLostInvoices}`, value: data ? money(baseValueLost) : '—', color: colors.textSecondary, flex: 1.2, onPress: () => openStage('Lost') },
                     ]} />
                 </ScreenHeader>
             ) : (
@@ -925,7 +927,13 @@ export default function IncentiveRiskScreen() {
                             <Text style={[styles.dashHeading, { color: colors.textSecondary }]}>Earned by month</Text>
                             <View style={[styles.monthCard, Shadow.card(theme), { backgroundColor: colors.surface, borderColor: colors.border }]}>
                                 {earnedMonths.map((m, i) => (
-                                    <View key={m.key} style={[styles.monthRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+                                    <TouchableOpacity
+                                        key={m.key}
+                                        activeOpacity={0.85}
+                                        onPress={() => router.push({ pathname: '/credit-control/earned-month', params: { month: m.key, person } } as any)}
+                                        accessibilityRole="button"
+                                        style={[styles.monthRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}
+                                    >
                                         <View style={{ flex: 1 }}>
                                             <Text style={[styles.gridLabel, { color: colors.text }]}>{m.label}</Text>
                                             <Text style={[styles.gridMeta, { color: colors.textSecondary }]}>
@@ -933,7 +941,8 @@ export default function IncentiveRiskScreen() {
                                             </Text>
                                         </View>
                                         <Text style={[styles.monthAmount, { color: earnTone }]}>{money(m.amount)}</Text>
-                                    </View>
+                                        <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+                                    </TouchableOpacity>
                                 ))}
                             </View>
                         </>
@@ -1018,7 +1027,7 @@ export default function IncentiveRiskScreen() {
                         const g = section as unknown as Group;
                         const lv = levelOf(g.key);
                         const collapsible = g.key === 'Lost' && level !== 'Lost';
-                        const tone = toneFor(theme, lv.hex);
+                        const tone = g.key === 'Lost' ? colors.textSecondary : toneFor(theme, lv.hex);
                         const invN = invoiceCount(g.rows);
                         const note = g.key === 'Lost' ? 'window has passed' : g.key === 'Critical' ? 'gentle reminder helps' : 'plenty of time to follow up';
                         return (
@@ -1043,14 +1052,14 @@ export default function IncentiveRiskScreen() {
             )}
 
             <Modal visible={filtersOpen} animationType="slide" onRequestClose={() => setFiltersOpen(false)}>
-                <View style={[styles.container, { backgroundColor: colors.background }]}>
+                <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: insets.bottom }]}>
                     <ScreenHeader title="Filters" subtitle="Stage, sort and executive" align="left" onBack={() => setFiltersOpen(false)} />
                     <ScrollView contentContainerStyle={styles.filterBody}>
                         <Text style={[styles.filterHead, { color: colors.textSecondary }]}>Stage</Text>
                         <View style={styles.segment}>
                             {([{ key: 'All' as const, label: 'All', hex: '' }, ...RISK_LEVELS.slice().reverse().filter(l => l.key !== 'Lost'), GAIN_LEVEL, RISK_LEVELS[0]]).map(l => {
                                 const on = l.key === level;
-                                const tone = l.hex ? toneFor(theme, l.hex) : colors.text;
+                                const tone = l.key === 'Lost' ? colors.textSecondary : l.hex ? toneFor(theme, l.hex) : colors.text;
                                 return (
                                     <TouchableOpacity key={l.key} onPress={() => setLevel(l.key)} activeOpacity={0.8}
                                         style={[styles.segBtn, on
@@ -1101,7 +1110,7 @@ export default function IncentiveRiskScreen() {
             </Modal>
 
             <Modal visible={dateModalOpen} animationType="slide" onRequestClose={() => setDateModalOpen(false)}>
-                <View style={[styles.container, { backgroundColor: colors.background }]}>
+                <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: insets.bottom }]}>
                     <ScreenHeader title="Date filter" subtitle="Filter by invoice date" align="left" onBack={() => setDateModalOpen(false)} />
                     <ScrollView contentContainerStyle={styles.filterBody}>
                         <Text style={[styles.filterHead, { color: colors.textSecondary }]}>Quick ranges</Text>
@@ -1198,7 +1207,7 @@ export default function IncentiveRiskScreen() {
             </Modal>
 
             <Modal visible={invoiceModalOpen} animationType="slide" onRequestClose={() => setInvoiceModalOpen(false)}>
-                <View style={[styles.container, { backgroundColor: colors.background }]}>
+                <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: insets.bottom }]}>
                     <ScreenHeader title="Select invoices" subtitle={selectedInvoices.length ? `${selectedInvoices.length} selected · ${invoiceOptions.length} invoices` : `${invoiceOptions.length} invoices · tap to select several`} align="left" onBack={() => setInvoiceModalOpen(false)} />
                     <View style={styles.invPickerHead}>
                         <View style={[styles.search, Shadow.card(theme), { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -1235,7 +1244,7 @@ export default function IncentiveRiskScreen() {
                         ) : undefined}
                         renderItem={({ item }) => {
                             const on = selectedInvoices.includes(item.invoice);
-                            const tone = toneFor(theme, levelOf(item.risk_level).hex);
+                            const tone = item.risk_level === 'Lost' ? colors.textSecondary : toneFor(theme, levelOf(item.risk_level).hex);
                             return (
                                 <TouchableOpacity
                                     activeOpacity={0.8}

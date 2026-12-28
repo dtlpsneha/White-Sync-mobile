@@ -25,6 +25,7 @@ import { DayDivider, JobTag, ReplyBubble } from '@/components/team/Bubbles';
 import { dayLabel, displayName, kindTint, sameDay } from '@/components/team/chatUi';
 import { Composer, ComposerChip } from '@/components/team/Composer';
 import { PickerSheet } from '@/components/team/PickerSheet';
+import { Quote, SwipeToReply } from '@/components/team/ReplyQuote';
 import { SelectionBar } from '@/components/team/SelectionBar';
 import { shareMessages } from '@/components/team/shareMessage';
 import { Sheet } from '@/components/team/Sheet';
@@ -67,6 +68,7 @@ export default function JobScreen() {
     const [step, setStep] = useState(false);
     const [rereading, setRereading] = useState<string | null>(null);
     const [chosen, setChosen] = useState<string[]>([]);
+    const [quote, setQuote] = useState<Quote | null>(null); // swiped message, to reply to
     const scrollRef = useRef<ScrollViewInstance>(null);
 
     // Bumped on login and logout: answers still on their way from the old session are dropped.
@@ -152,7 +154,10 @@ export default function JobScreen() {
 
     const reply = async (text: string, file: PickedFile | null, voice?: PickedVoice | null, filing?: Filing | null) => {
         const ok = await act(() => team.reply(job.id, text, file, voice, filing));
-        if (ok) setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+        if (ok) {
+            setQuote(null);
+            setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+        }
         return ok;
     };
 
@@ -263,13 +268,19 @@ export default function JobScreen() {
                         return (
                             <React.Fragment key={m.id}>
                                 {newDay && <DayDivider label={dayLabel(m.created_at)} colors={colors} />}
-                                <ReplyBubble reply={m} mine={!!me && m.author?.id === me} showAuthor={!grouped}
-                                    theme={theme} colors={colors} onRetryRead={readAgain}
-                                    retrying={!!m.attachment && rereading === m.attachment.document_id}
-                                    selected={chosen.includes(m.id)}
-                                    onPress={chosen.length && !m.deleted && m.author ? () => toggle(m.id) : undefined}
-                                    onDelete={chosen.length ? undefined : () => askDelete(m)}
-                                    onLongPress={m.deleted || !m.author ? undefined : () => toggle(m.id)} />
+                                <SwipeToReply enabled={!m.deleted && !chosen.length}
+                                    onReply={() => setQuote({
+                                        name: m.author?.name ?? 'SmartOps',
+                                        text: m.body || (m.attachment ? `Attachment: ${m.attachment.filename ?? 'file'}` : ''),
+                                    })}>
+                                    <ReplyBubble reply={m} mine={!!me && m.author?.id === me} showAuthor={!grouped}
+                                        theme={theme} colors={colors} onRetryRead={readAgain}
+                                        retrying={!!m.attachment && rereading === m.attachment.document_id}
+                                        selected={chosen.includes(m.id)}
+                                        onPress={chosen.length && !m.deleted && m.author ? () => toggle(m.id) : undefined}
+                                        onDelete={chosen.length ? undefined : () => askDelete(m)}
+                                        onLongPress={m.deleted || !m.author ? undefined : () => toggle(m.id)} />
+                                </SwipeToReply>
                             </React.Fragment>
                         );
                     })}
@@ -280,6 +291,8 @@ export default function JobScreen() {
                     onSend={reply}
                     placeholder={open && me === job.assignee?.id ? `Reply — "${DONE_WORDS[job.kind].replace(' ✅', '')}" closes it` : 'Reply'}
                     chips={chips}
+                    quote={quote}
+                    onClearQuote={() => setQuote(null)}
                 />
             </KeyboardAvoidingView>
 

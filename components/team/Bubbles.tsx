@@ -10,6 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { Colors, Radius } from '@/constants/theme';
 import { age, Attachment, Job, KIND_ICONS, Reply, SMARTOPS_ICON } from '@/services/teamApi';
+import { ExpandableText } from './ExpandableText';
 import { Avatar } from './Avatar';
 import { displayName, docTint, kindTint, personColor, SMARTOPS_GREEN, timeOnly } from './chatUi';
 import { itemsOf } from './lrItems';
@@ -55,7 +56,7 @@ function Shell({ mine, showAuthor, authorName, theme, colors, children, onPress,
     );
     return (
         <View style={[styles.line, mine ? styles.lineMine : styles.lineTheirs, showAuthor && styles.lineFirst]}>
-            {!mine && (showAuthor ? <Avatar name={authorName} size={32} smartops={smartops} /> : <View style={{ width: 32 }} />)}
+            {!mine && (showAuthor ? <Avatar name={authorName} size={26} smartops={smartops} /> : <View style={{ width: 26 }} />)}
             {onPress || onLongPress
                 ? <TouchableOpacity activeOpacity={0.85} onPress={onPress} onLongPress={onLongPress} delayLongPress={350}>{body}</TouchableOpacity>
                 : body}
@@ -174,7 +175,7 @@ export function JobBubble({ job, mine, showAuthor, meId, theme, colors, onPress,
             )}
             {!!job.voice && <VoiceNote voice={job.voice} colors={colors} tint={colors.primary} />}
             {!!job.body && !repeatsItems(job.body, job.attachment) && (
-                <Text style={[styles.body, { color: colors.text, opacity: job.status === 'cancelled' ? 0.55 : 1 }]}>{job.body}</Text>
+                <ExpandableText text={job.body} style={[styles.body, { color: colors.text, opacity: job.status === 'cancelled' ? 0.55 : 1 }]} accent={colors.primary} />
             )}
             <JobTag job={job} colors={colors} meId={meId} />
             {(!!customer || !!job.erpnext_name) && (
@@ -227,7 +228,7 @@ export function ReplyBubble({ reply, mine, showAuthor, theme, colors, onRetryRea
             {!!reply.attachment && <ItemsList a={reply.attachment} colors={colors} />}
             {!!reply.voice && <VoiceNote voice={reply.voice} colors={colors} tint={colors.primary} />}
             {!!reply.body && !repeatsItems(reply.body, reply.attachment) && (
-                <Text style={[styles.body, { color: colors.text }]}>{reply.body}</Text>
+                <ExpandableText text={reply.body} style={[styles.body, { color: colors.text }]} accent={colors.primary} />
             )}
             <View style={styles.footer}>
                 {reply.closed_job
@@ -331,7 +332,7 @@ export function DayDivider({ label, colors }: { label: string; colors: ThemeColo
 }
 
 const styles = StyleSheet.create({
-    line: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, marginTop: 3 },
+    line: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: 10, marginTop: 3 },
     lineFirst: { marginTop: 10 },
     lineMine: { justifyContent: 'flex-end' },
     lineTheirs: { justifyContent: 'flex-start' },

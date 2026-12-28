@@ -45,6 +45,12 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": ["image/*", "application/pdf"]
+        }
+      ],
       "expo-task-manager",
       [
         "expo-audio",

@@ -18,6 +18,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 
 import { DayDivider, JobBubble } from '@/components/team/Bubbles';
+import { Quote, SwipeToReply } from '@/components/team/ReplyQuote';
+import { takeSharedFile } from '@/services/shareInbox';
 import { dayLabel, displayName, sameDay } from '@/components/team/chatUi';
 import { Composer, ComposerChip } from '@/components/team/Composer';
 import { JobRow } from '@/components/team/JobRow';
@@ -29,6 +31,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { checkDirect } from '@/services/directAlerts';
 import { notificationService } from '@/services/NotificationService';
+import { announceFeed } from '@/services/feedAlerts';
 import { onSessionEnd } from '@/utils/sessionCache';
 import { age, erpSession, Filing, Job, JobView, People, PickedFile, PickedVoice, team } from '@/services/teamApi';
 import * as Notifications from 'expo-notifications';
@@ -81,10 +84,12 @@ export default function TeamScreen() {
     const [sessionTick, setSessionTick] = useState(0);
 
     const peopleLoaded = useRef(false);
+    const meRef = useRef<string | undefined>(undefined); // my id, for the feed alerts (no re-render needed)
+    const focusedRef = useRef(false);                    // this screen is in focus
     const loadPeople = useCallback(() => {
         const gen = session.current;
         team.people().then(r => {
-            if (r.ok && gen === session.current) { peopleLoaded.current = true; setPeople(r.data); }
+            if (r.ok && gen === session.current) { peopleLoaded.current = true; meRef.current = r.data.me.id; setPeople(r.data); }
         });
     }, []);
 
@@ -94,6 +99,9 @@ export default function TeamScreen() {
         if (gen !== session.current) return null;
         if (!r.ok) return r.error;
         const fresh = r.data.jobs;
+        // The chat is "on screen" only on the Chat tab, in focus, with the app in the foreground.
+        const viewing = focusedRef.current && tabRef.current === 'chat' && AppState.currentState === 'active';
+        announceFeed(fresh, meRef.current, viewing);
         setChat(prev => mergeNewestFirst(fresh, prev));
         setOlder(o => o ?? (fresh.length ? r.data.next_before ?? fresh[fresh.length - 1].created_at : null));
         return null;
@@ -124,8 +132,14 @@ export default function TeamScreen() {
         // Who I am: asked again until it arrives (a first try while offline must not leave
         // my own posts looking like other people's for the rest of the visit).
         if (!peopleLoaded.current) loadPeople();
-        const [err, , direct] = await Promise.all([
-            which === 'chat' ? loadChat() : which === 'mine' ? Promise.resolve(null) : loadList(which), loadMine(), checkDirect()]);
+        // The feed is read on every tab, so a new public post is announced even from "For me".
+        const feed = loadChat();
+        const [feedErr, listErr, , direct] = await Promise.all([
+            feed,
+            which === 'chat' ? feed : which === 'mine' ? Promise.resolve(null) : loadList(which),
+            loadMine(),
+            checkDirect()]);
+        const err = which === 'chat' ? feedErr : listErr;
         if (direct) setDirectUnread(direct.unread);
         setError(err);
         setLoading(false);
@@ -138,12 +152,14 @@ export default function TeamScreen() {
     useEffect(() => onSessionEnd(() => {
         session.current += 1;
         peopleLoaded.current = false;
+        meRef.current = undefined;
         setChat([]); setOlder(null); setList([]); setMine(null); setPeople(null); setError(null); setDirectUnread(0);
         setLoading(true);
         setSessionTick(t => t + 1);
     }), []);
 
     useFocusEffect(useCallback(() => {
+        focusedRef.current = true;
         refresh();
         const timer = setInterval(refresh, POLL_MS);
         // A Team alert, or coming back to the app, refreshes at once instead of
@@ -152,7 +168,7 @@ export default function TeamScreen() {
             if (isTeamAlert(n.request.content.data)) refresh();
         });
         const app = AppState.addEventListener('change', s => { if (s === 'active') refresh(); });
-        return () => { clearInterval(timer); alerts.remove(); app.remove(); };
+        return () => { focusedRef.current = false; clearInterval(timer); alerts.remove(); app.remove(); };
     }, [refresh]));
 
     const switchTo = (t: Tab) => {
@@ -181,6 +197,7 @@ export default function TeamScreen() {
             return false;
         }
         setChat(prev => mergeNewestFirst([r.data.job], prev));
+        setQuote(null);
         chatRef.current?.scrollToOffset({ offset: 0, animated: true });
         return true;
     };
@@ -205,6 +222,13 @@ export default function TeamScreen() {
 
     // Messages chosen for sharing: hold one to start, tap to add or remove, then Share.
     const [chosen, setChosen] = useState<string[]>([]);
+    const [quote, setQuote] = useState<Quote | null>(null); // swiped post, quoted in the main box
+    // A file shared into the app from another app: offered in the box, asking what it is first.
+    const [incomingFile, setIncomingFile] = useState<PickedFile | null>(null);
+    useFocusEffect(() => {
+        const shared = takeSharedFile();
+        if (shared) setIncomingFile(shared);
+    });
     const toggle = (id: string) => setChosen(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
     // Delete: offered when every chosen message is my own and still there. Each one is
     // deleted for everyone and stays as "Message deleted".
@@ -322,12 +346,15 @@ export default function TeamScreen() {
                             keyExtractor={i => (i.type === 'job' ? i.job.id : i.key)}
                             renderItem={({ item }) => item.type === 'day'
                                 ? <DayDivider label={item.label} colors={colors} />
-                                : <JobBubble job={item.job} mine={item.job.author.id === me} showAuthor={item.showAuthor}
-                                    meId={me} theme={theme} colors={colors}
-                                    selected={chosen.includes(item.job.id)}
-                                    onPress={() => (chosen.length && !item.job.deleted ? toggle(item.job.id) : open(item.job.id))}
-                                    onDelete={chosen.length ? undefined : () => askDelete(item.job)}
-                                    onLongPress={item.job.deleted ? undefined : () => toggle(item.job.id)} />}
+                                : <SwipeToReply enabled={!item.job.deleted && !chosen.length}
+                                    onReply={() => setQuote({ name: item.job.author.name, text: item.job.body })}>
+                                    <JobBubble job={item.job} mine={item.job.author.id === me} showAuthor={item.showAuthor}
+                                        meId={me} theme={theme} colors={colors}
+                                        selected={chosen.includes(item.job.id)}
+                                        onPress={() => (chosen.length && !item.job.deleted ? toggle(item.job.id) : open(item.job.id))}
+                                        onDelete={chosen.length ? undefined : () => askDelete(item.job)}
+                                        onLongPress={item.job.deleted ? undefined : () => toggle(item.job.id)} />
+                                </SwipeToReply>}
                             extraData={chosen}
                             contentContainerStyle={{ paddingVertical: 10 }}
                             onEndReached={loadOlderPosts}
@@ -338,6 +365,10 @@ export default function TeamScreen() {
                     )}
                     <Composer
                         onSend={post}
+                        quote={quote}
+                        onClearQuote={() => setQuote(null)}
+                        incomingFile={incomingFile}
+                        onIncomingTaken={() => setIncomingFile(null)}
                         startWith={startWith}
                         onStarted={() => router.setParams({ lr: undefined, lrNumber: undefined } as any)}
                         placeholder="Name, then what's needed…"
