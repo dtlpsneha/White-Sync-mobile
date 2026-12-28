@@ -29,6 +29,7 @@ import { DocType, documentTypeChoices, Filing, PickedFile, PickedVoice, team } f
 import { takePhoto } from './Attach';
 import { FileTypeSheet } from './FileTypeSheet';
 import { isImageAttachment } from './chatUi';
+import { Quote, QuoteBar, withQuote } from './ReplyQuote';
 
 export interface ComposerChip {
     label: string;
@@ -39,9 +40,15 @@ export interface ComposerChip {
     color?: string;
 }
 
-export function Composer({ onSend, placeholder, chips = [], chipsTitle, startWith, onStarted }: {
+export function Composer({ onSend, placeholder, chips = [], chipsTitle, startWith, onStarted, quote, onClearQuote, incomingFile, onIncomingTaken }: {
     onSend: (text: string, file: PickedFile | null, voice?: PickedVoice | null, filing?: Filing | null) => Promise<boolean>;
     placeholder: string;
+    /** Set by swiping a message to the right: a typed reply starts with it. */
+    quote?: Quote | null;
+    onClearQuote?: () => void;
+    /** A file shared into the app from another app: opens the attach sheet with it. */
+    incomingFile?: PickedFile | null;
+    onIncomingTaken?: () => void;
     chips?: ComposerChip[];
     chipsTitle?: string;
     /** Open the attach sheet at once, already filled in (My Orders' "Add LR"). */
@@ -70,6 +77,14 @@ export function Composer({ onSend, placeholder, chips = [], chipsTitle, startWit
         setAsking(true);
     };
     const dropFile = () => { setFile(null); setFiling(null); };
+
+    useEffect(() => {
+        if (!incomingFile) return;
+        openAttach(incomingFile);
+        onIncomingTaken?.();
+        // openAttach changes every render; incomingFile is what asks.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [incomingFile]);
 
     // "Add LR" from My Orders: once per request, open the sheet with it filled in.
     const started = useRef<string | null>(null);
@@ -128,10 +143,12 @@ export function Composer({ onSend, placeholder, chips = [], chipsTitle, startWit
 
     /** Send what is typed, or (from a chip) a fixed line -- which leaves the typed text alone. */
     const send = async (chipText?: string) => {
-        const body = chipText ?? text.trim();
+        const typed = chipText ?? text.trim();
         const withFile = chipText ? null : file;
-        if (sending || (!body && !withFile)) return;
+        if (sending || (!typed && !withFile)) return;
         setSending(true);
+        // A quoted reply starts with the quote line; a chip is sent as it is.
+        const body = chipText ? chipText : withQuote(quote, typed);
         // A file goes with its type -- unless SmartOps is too old to keep it.
         const ok = await onSend(body, withFile, null, withFile && supported ? filing : null);
         setSending(false);
@@ -171,6 +188,7 @@ export function Composer({ onSend, placeholder, chips = [], chipsTitle, startWit
                 </ScrollView>
             )}
 
+            {quote && <QuoteBar quote={quote} onClear={() => onClearQuote?.()} colors={colors} />}
             {file && (
                 <View style={[styles.preview, { backgroundColor: colors.background, borderColor: colors.border }]}>
                     {isImageAttachment(file.mimeType, file.name)

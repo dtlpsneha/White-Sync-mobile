@@ -4,7 +4,8 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { Ionicons } from '@expo/vector-icons';
 import { usePathname, useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 /**
@@ -20,7 +21,10 @@ export const SideNav = ({ onDark = false }: { onDark?: boolean }) => {
     const colorScheme = useColorScheme();
     const theme = colorScheme ?? 'light';
     const colors = Colors[theme];
-    const { ms } = useResponsive();
+    const { ms, height } = useResponsive();
+    const insets = useSafeAreaInsets();
+    // Short phones, or a button bar: the menu stops above the bottom and scrolls.
+    const menuMaxHeight = height - MENU_TOP - insets.bottom - 16;
 
     const [expanded, setExpanded] = useState(false);
 
@@ -89,10 +93,12 @@ export const SideNav = ({ onDark = false }: { onDark?: boolean }) => {
                         {
                             backgroundColor: colors.surface,
                             borderColor: colors.border,
+                            maxHeight: menuMaxHeight,
                         },
                         Shadow.raised(theme)
                     ]}
                 >
+                    <ScrollView bounces={false} contentContainerStyle={styles.menuList}>
                     {navItems.map((item) => {
                         const isActive = activeIndex === navItems.indexOf(item);
                         return (
@@ -115,11 +121,14 @@ export const SideNav = ({ onDark = false }: { onDark?: boolean }) => {
                             </TouchableOpacity>
                         );
                     })}
+                    </ScrollView>
                 </Animated.View>
             </Modal>
         </View>
     );
 };
+
+const MENU_TOP = Platform.OS === 'android' ? 70 : 90;
 
 const styles = StyleSheet.create({
     toggleButton: {
@@ -132,11 +141,14 @@ const styles = StyleSheet.create({
     },
     menu: {
         position: 'absolute',
-        top: Platform.OS === 'android' ? 70 : 90,
+        top: MENU_TOP,
         left: 20,
         width: 220,
         borderRadius: Radius.lg,
         borderWidth: 1,
+        overflow: 'hidden',
+    },
+    menuList: {
         paddingVertical: 8,
     },
     menuItem: {

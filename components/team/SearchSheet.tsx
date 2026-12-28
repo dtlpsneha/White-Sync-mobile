@@ -3,6 +3,7 @@ import {
     ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -16,6 +17,7 @@ export function SearchSheet({ visible, title, initial, search, onPick, onClose }
 }) {
     const theme = useColorScheme() ?? 'light';
     const colors = Colors[theme];
+    const insets = useSafeAreaInsets(); // a modal is its own window: keep clear of the button bar here
     const [q, setQ] = useState(initial ?? '');
     const [results, setResults] = useState<PickOption[]>([]);
     const [loading, setLoading] = useState(false);
@@ -36,7 +38,7 @@ export function SearchSheet({ visible, title, initial, search, onPick, onClose }
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
             <Pressable style={styles.backdrop} onPress={onClose} />
-            <View style={[styles.sheet, { backgroundColor: colors.surface }]}>
+            <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + 20 }]}>
                 <View style={styles.head}>
                     <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
                     <TouchableOpacity onPress={onClose}><Ionicons name="close" size={24} color={colors.textSecondary} /></TouchableOpacity>
@@ -66,7 +68,7 @@ export function SearchSheet({ visible, title, initial, search, onPick, onClose }
 
 const styles = StyleSheet.create({
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-    sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 36 },
+    sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
     head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
     title: { fontSize: 18, fontWeight: '900' },
     box: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 12, height: 48, marginBottom: 8 },

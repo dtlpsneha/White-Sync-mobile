@@ -44,6 +44,8 @@ export default function TotalOutstandingScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [person, setPerson] = useState(ALL);
     const [customerKey, setCustomerKey] = useState<string | null>(null);
+    /** No of Days sort in the tables: true = most days first (the default). Tap the header to flip it. */
+    const [daysDesc, setDaysDesc] = useState(true);
     // The salesperson/customer list and a customer's bills are searched apart.
     const [query, setQuery] = useState('');
     const [billQuery, setBillQuery] = useState('');
@@ -125,7 +127,8 @@ export default function TotalOutstandingScreen() {
     // Salespeople, or one salesperson's customers; biggest first.
     const items: Item[] = useMemo(() => {
         const q = query.trim().toLowerCase();
-        const list: Item[] = !mine && person === ALL
+        const byPeople = !mine && person === ALL;
+        const list: Item[] = byPeople
             ? people.map(p => {
                 const own = figures.filter(r => r.salesperson === p);
                 return {
@@ -146,8 +149,12 @@ export default function TotalOutstandingScreen() {
                 days: Math.max(0, ...r.bills.map(b => b.overdueDays)),
                 onPress: () => { setBillQuery(''); setCustomerKey(r.key); },
             }));
-        return list.filter(i => !q || i.name.toLowerCase().includes(q)).sort((a, b) => b.amount - a.amount);
-    }, [mine, person, people, figures, scoped, query]);
+        // Salespeople: biggest amount first. Customers: most days overdue first (default), then amount.
+        const byDays = (a: Item, b: Item) => (daysDesc ? (b.days ?? 0) - (a.days ?? 0) : (a.days ?? 0) - (b.days ?? 0)) || b.amount - a.amount;
+        return list
+            .filter(i => !q || i.name.toLowerCase().includes(q))
+            .sort(byPeople ? (a, b) => b.amount - a.amount : byDays);
+    }, [mine, person, people, figures, scoped, query, daysDesc]);
 
     // The opened customer's pending bills, then what is not set against a bill.
     const billItems: Item[] = useMemo(() => {
@@ -168,8 +175,11 @@ export default function TotalOutstandingScreen() {
                 amount: customer.onAccount,
             });
         }
-        return list.filter(i => !q || i.name.toLowerCase().includes(q));
-    }, [customer, billQuery]);
+        // Most days overdue first (default), then amount; "not set against a bill" rows have no days.
+        return list
+            .filter(i => !q || i.name.toLowerCase().includes(q))
+            .sort((a, b) => (daysDesc ? (b.days ?? 0) - (a.days ?? 0) : (a.days ?? 0) - (b.days ?? 0)) || b.amount - a.amount);
+    }, [customer, billQuery, daysDesc]);
 
     const years = useMemo(
         () => [...new Set(rows.flatMap(r => r.bills.map(b => financialYear(b.date))))].sort().reverse(),
@@ -214,7 +224,12 @@ export default function TotalOutstandingScreen() {
             <Text style={[styles.colNo, styles.headText]}>S.No</Text>
             <Text style={[styles.colName, styles.headText]}>{nameLabel}</Text>
             <Text style={[styles.colAmount, styles.headText]}>O/S</Text>
-            <Text style={[styles.colDays, styles.headText]}>No of Days</Text>
+            <TouchableOpacity onPress={() => setDaysDesc(v => !v)} hitSlop={8} accessibilityRole="button"
+                accessibilityLabel={`No of days, ${daysDesc ? 'most first' : 'least first'}. Tap to change`}
+                style={[styles.colDays, styles.daysHead]}>
+                <Text style={styles.headText}>No of Days</Text>
+                <Ionicons name={daysDesc ? 'arrow-down' : 'arrow-up'} size={12} color="#FFF" />
+            </TouchableOpacity>
         </View>
     );
     const tableRow = (item: Item, index: number, showSub?: boolean) => (
@@ -388,7 +403,8 @@ const styles = StyleSheet.create({
     colNo: { width: 34 },
     colName: { flex: 1 },
     colAmount: { width: 94, textAlign: 'right' },
-    colDays: { width: 42, textAlign: 'right' },
+    colDays: { width: 64, textAlign: 'right' },
+    daysHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 3 },
     cell: { fontSize: 12.5, fontWeight: '600' },
     strong: { fontWeight: '800' },
     empty: { paddingVertical: 32 },

@@ -13,7 +13,8 @@ Notifications.setNotificationHandler({
 });
 
 export const notificationService = {
-    async postLocalNotification(title: string, body: string, data: any = {}, categoryId: string = 'default') {
+    /** `threadId`: alerts with the same id are grouped in the tray (Android group, iOS thread), as WhatsApp does per chat. */
+    async postLocalNotification(title: string, body: string, data: any = {}, categoryId: string = 'default', threadId?: string) {
         try {
             const finalTitle = String(title || 'Quotation Update').trim();
             const finalBody = String(body || 'A quotation requires your attention.').trim();
@@ -26,6 +27,7 @@ export const notificationService = {
                     sound: true,
                     priority: Notifications.AndroidNotificationPriority.MAX,
                     color: '#7367F0',
+                    ...(threadId ? { threadIdentifier: threadId } : {}),
                 },
                 trigger: Platform.OS === 'android' ? { channelId: 'quotation-alerts' } : null,
             });

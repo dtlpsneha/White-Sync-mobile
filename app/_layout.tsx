@@ -1,6 +1,9 @@
 // Expo Router 58 carries its own React Navigation; the theme must come from it to reach its screens.
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationProvider, useRouter } from 'expo-router';
 import { useEffect } from 'react';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
+import { useShareIntent } from 'expo-share-intent';
+import { setSharedFile } from '../services/shareInbox';
 import { setSessionExpiredHandler } from '@/utils/api';
 import { signOut, toLogin } from '@/utils/signOut';
 import { StatusBar } from 'expo-status-bar';
@@ -36,6 +39,22 @@ function RootLayoutContent() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   usePushNotifications();
+
+  // A file shared from another app (see app/+native-intent.tsx). Expo Go cannot run this native
+  // module, so it is switched off there.
+  const inExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+  const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent({ disabled: inExpoGo });
+  useEffect(() => {
+    if (!hasShareIntent) return;
+    const first = shareIntent.files?.[0];
+    if (first) {
+        setSharedFile({ uri: first.path, name: first.fileName, mimeType: first.mimeType });
+        router.navigate('/team');
+    }
+    resetShareIntent();
+    // resetShareIntent changes every render; hasShareIntent is what asks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasShareIntent, shareIntent, router]);
 
   // Any request can find that ERPNext ended the session: clear this phone's copy and
   // go to login once, instead of each screen showing "Server error (401)".

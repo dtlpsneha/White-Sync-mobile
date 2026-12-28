@@ -10,6 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '@/constants/theme';
 import { DirectMessage } from '@/services/teamApi';
 import { TeamImage } from './TeamImage';
+import { ExpandableText } from './ExpandableText';
 import { timeOnly } from './chatUi';
 
 type ThemeColors = typeof Colors.light;
@@ -43,7 +44,7 @@ export function DirectBubble({ message, theme, colors, onDelete, onLongPress }: 
                                 <TeamImage a={{ document_id: message.id, filename: f.name, mime: f.mime, file_url: f.url }}
                                     colors={colors} width={maxWidth - 27} />
                             )}
-                            {!!message.text && <Text style={[styles.body, { color: colors.text }]}>{message.text}</Text>}
+                            {!!message.text && <ExpandableText text={message.text} style={[styles.body, { color: colors.text }]} accent={colors.primary} />}
                         </>
                     )}
                     <View style={styles.meta}>

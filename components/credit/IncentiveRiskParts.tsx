@@ -108,7 +108,8 @@ export function RiskRow({ r, colors, theme, onCustomer, title = 'customer', seOn
     const [logging, setLogging] = useState(false);
     const [logged, setLogged] = useState(false);
     const lv = levelOf(r.risk_level);
-    const tone = toneFor(theme, lv.hex);
+    // Past 90 days the incentive is gone for good, so the row is grey, not red.
+    const tone = r.risk_level === 'Lost' ? colors.textSecondary : toneFor(theme, lv.hex);
     const pct = Math.max(0, Math.min(1, r.effective_days / CUT_OFF));
     return (
         <Pressable onPress={() => setOpen(v => !v)}

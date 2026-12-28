@@ -8,12 +8,13 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-    ActivityIndicator, Alert, FlatList, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+    ActivityIndicator, Alert, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
-import { displayName, docTint } from '@/components/team/chatUi';
+import { displayName, docTint, isImageAttachment } from '@/components/team/chatUi';
 import { FileTypeSheet } from '@/components/team/FileTypeSheet';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Colors, Radius } from '@/constants/theme';
@@ -24,6 +25,65 @@ const UNFILED = 'unfiled';
 const dmy = (iso?: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split('-').reverse().join('-') : '');
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const minutesSince = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+
+type MonthSection = { title: string };
+
+const COLUMNS = 3;
+const GAP = 2;
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "This month", "Last month", then "NOVEMBER 2026". */
+function monthTitle(iso: string): string {
+    const d = new Date(iso);
+    const now = new Date();
+    const months = (now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth());
+    if (months === 0) return 'This month';
+    if (months === 1) return 'Last month';
+    return `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`.toUpperCase();
+}
+
+/** Newest first, as the server sends them; a new heading starts when the month changes. */
+function groupByMonth(files: TeamFile[]): { title: string; data: TeamFile[] }[] {
+    const out: { title: string; data: TeamFile[] }[] = [];
+    for (const f of files) {
+        const title = monthTitle(f.posted_at);
+        const last = out[out.length - 1];
+        if (last && last.title === title) last.data.push(f);
+        else out.push({ title, data: [f] });
+    }
+    return out;
+}
+
+function rowsOf<T>(items: T[], size: number): T[][] {
+    const rows: T[][] = [];
+    for (let i = 0; i < items.length; i += size) rows.push(items.slice(i, i + size));
+    return rows;
+}
+
+/** One photo in the Media grid: loads with the team's sign-in; a tag says what it is. */
+function MediaCell({ f, size, colors, onOpen, onFile }: {
+    f: TeamFile; size: number; colors: typeof Colors.light; onOpen: () => void; onFile: () => void;
+}) {
+    const [source, setSource] = useState<{ uri: string; headers: Record<string, string> } | null>(null);
+    useEffect(() => {
+        let live = true;
+        team.fileSource(f).then(s => { if (live) setSource(s); });
+        return () => { live = false; };
+    }, [f]);
+    const filed = !!f.doc_type;
+    return (
+        <TouchableOpacity activeOpacity={0.85} onPress={onOpen} onLongPress={onFile}
+            style={{ width: size, height: size, backgroundColor: colors.surfaceSecondary }}>
+            {source
+                ? <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} />
+                : <View style={styles.cellLoading}><Ionicons name="image-outline" size={22} color={colors.textSecondary} /></View>}
+            <View style={[styles.cellTag, { backgroundColor: filed ? docTint(f.doc_type) : colors.primary }]}>
+                <Text style={styles.cellTagText} numberOfLines={1}>{filed ? f.doc_type_label : 'Not filed'}</Text>
+            </View>
+        </TouchableOpacity>
+    );
+}
+
 
 export default function DocumentsScreen() {
     const router = useRouter();
@@ -39,6 +99,8 @@ export default function DocumentsScreen() {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
+    const [tab, setTab] = useState<'media' | 'docs'>('media');
+    const { width: screenWidth } = useWindowDimensions();
     const [error, setError] = useState<string | null>(null);
     const [editing, setEditing] = useState<TeamFile | null>(null);
     const [saving, setSaving] = useState(false);
@@ -76,6 +138,8 @@ export default function DocumentsScreen() {
         if (!opened.current) { opened.current = true; return; }
         load(params.current.filter, params.current.query);
     }, [load]));
+
+    const refresh = () => { setRefreshing(true); load(filter, query); };
 
     const loadMore = async () => {
         if (!next || loadingMore) return;
@@ -126,6 +190,22 @@ export default function DocumentsScreen() {
                 </View>
             </ScreenHeader>
 
+            <View style={[styles.tabs, { borderBottomColor: colors.border }]}>
+                {(['media', 'docs'] as const).map(t => {
+                    const on = tab === t;
+                    const n = t === 'media' ? files.filter(f => isImageAttachment(f.mime, f.filename)).length
+                        : files.filter(f => !isImageAttachment(f.mime, f.filename)).length;
+                    return (
+                        <TouchableOpacity key={t} onPress={() => setTab(t)} activeOpacity={0.8}
+                            style={[styles.tab, on && { borderBottomColor: colors.primary }]}>
+                            <Text style={[styles.tabText, { color: on ? colors.primary : colors.textSecondary }]}>
+                                {t === 'media' ? `Media ${n}` : `Docs ${n}`}
+                            </Text>
+                        </TouchableOpacity>
+                    );
+                })}
+            </View>
+
             <View style={styles.top}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
                     {chips.map(c => {
@@ -157,63 +237,99 @@ export default function DocumentsScreen() {
             ) : loading && !files.length ? (
                 <ActivityIndicator style={{ marginTop: 40 }} size="large" color={colors.primary} />
             ) : (
-                <FlatList
-                    data={files}
-                    keyExtractor={f => `${f.job_id}-${f.reply_id ?? 'post'}`}
-                    contentContainerStyle={styles.list}
-                    refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.primary}
-                        onRefresh={() => { setRefreshing(true); load(filter, query); }} />}
-                    onEndReached={loadMore}
-                    onEndReachedThreshold={0.4}
-                    ListFooterComponent={loadingMore ? <ActivityIndicator style={{ margin: 16 }} color={colors.primary} /> : undefined}
-                    ListEmptyComponent={
-                        <View style={styles.empty}>
-                            <Ionicons name="folder-open-outline" size={44} color={colors.textSecondary} />
-                            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                                {query ? `Nothing matches “${query}”.` : filter === UNFILED ? 'Every file is filed.' : 'No files here yet.'}
-                            </Text>
-                        </View>
-                    }
-                    renderItem={({ item: f }) => {
-                        const filed = !!f.doc_type;
-                        const facts = [f.party || (!filed ? f.read_party : null), f.ref || (!filed ? f.read_ref : null)].filter(Boolean).join(' · ');
-                        const when = [dmy(f.doc_date), f.amount != null ? inr(f.amount) : ''].filter(Boolean).join(' · ');
-                        const tint = docTint(f.doc_type);
+                (() => {
+                    const common = {
+                        keyExtractor: (_: unknown, i: number) => `${tab}-${i}`,
+                        contentContainerStyle: styles.list,
+                        refreshControl: <RefreshControl refreshing={refreshing} tintColor={colors.primary}
+                            onRefresh={refresh} />,
+                        onEndReached: loadMore,
+                        onEndReachedThreshold: 0.4,
+                        stickySectionHeadersEnabled: false,
+                        ListFooterComponent: loadingMore ? <ActivityIndicator style={{ margin: 16 }} color={colors.primary} /> : undefined,
+                        ListEmptyComponent: (
+                            <View style={styles.empty}>
+                                <Ionicons name="folder-open-outline" size={44} color={colors.textSecondary} />
+                                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                                    {query ? `Nothing matches “${query}”.` : filter === UNFILED ? 'Every file is filed.'
+                                        : tab === 'media' ? 'No photos here yet.' : 'No documents here yet.'}
+                                </Text>
+                            </View>
+                        ),
+                        renderSectionHeader: ({ section }: { section: { title: string } }) => (
+                            <Text style={[styles.monthHead, { color: colors.textSecondary }]}>{section.title}</Text>
+                        ),
+                    };
+                    if (tab === 'media') {
+                        const cell = (screenWidth - 32 - GAP * (COLUMNS - 1)) / COLUMNS;
+                        const sections = groupByMonth(files.filter(f => isImageAttachment(f.mime, f.filename)))
+                            .map(g => ({ title: g.title, data: rowsOf(g.data, COLUMNS) }));
+                        // (rows are keyed by position within each list; the list rebuilds when the filter changes)
                         return (
-                            <TouchableOpacity activeOpacity={0.85}
-                                onPress={() => router.push({ pathname: '/team/[id]', params: { id: f.job_id } })}
-                                style={[styles.row, { backgroundColor: colors.surface, borderLeftColor: tint }]}>
-                                <View style={[styles.icon, { backgroundColor: `${tint}22` }]}>
-                                    <Ionicons name={iconFor(f) as any} size={20} color={tint} />
-                                </View>
-                                <View style={{ flex: 1, gap: 2 }}>
-                                    <Text style={[styles.type, { color: tint }]}>
-                                        {filed ? f.doc_type_label : 'Not filed'}
-                                    </Text>
-                                    {!!facts && <Text style={[styles.facts, { color: colors.text }]} numberOfLines={1}>{facts}</Text>}
-                                    {!!when && <Text style={[styles.meta, { color: colors.textSecondary }]}>{when}</Text>}
-                                    {!!f.doc_details?.description && (
-                                        <Text style={[styles.meta, { color: colors.text }]} numberOfLines={2}>{f.doc_details.description}</Text>
-                                    )}
-                                    <Text style={[styles.meta, styles.small, { color: colors.textSecondary }]} numberOfLines={1}>
-                                        {[f.filename, f.posted_by ? displayName(f.posted_by.name) : null, `${age(minutesSince(f.posted_at))} ago`].filter(Boolean).join(' · ')}
-                                    </Text>
-                                </View>
-                                {types.length > 0 && (
-                                    <TouchableOpacity onPress={() => setEditing(f)} hitSlop={8}
-                                        style={[styles.fileBtn, {
-                                            borderColor: filed ? colors.border : colors.primary,
-                                            backgroundColor: filed ? 'transparent' : colors.primary,
-                                        }]}>
-                                        <Text style={[styles.fileBtnText, { color: filed ? colors.textSecondary : '#FFF' }]}>
-                                            {filed ? 'Edit' : 'File'}
-                                        </Text>
-                                    </TouchableOpacity>
+                            <SectionList<TeamFile[], MonthSection>
+                                {...common}
+                                sections={sections}
+                                contentContainerStyle={[styles.list, { paddingHorizontal: 16, paddingTop: 0 }]}
+                                renderItem={({ item: row }) => (
+                                    <View style={styles.gridRow}>
+                                        {row.map(f => (
+                                            <MediaCell key={`${f.job_id}-${f.reply_id ?? 'post'}-${f.document_id}`} f={f} size={cell} colors={colors}
+                                                onOpen={() => router.push({ pathname: '/team/[id]', params: { id: f.job_id } })}
+                                                onFile={() => setEditing(f)} />
+                                        ))}
+                                    </View>
                                 )}
-                            </TouchableOpacity>
+                            />
                         );
-                    }}
-                />
+                    }
+                    const sections = groupByMonth(files.filter(f => !isImageAttachment(f.mime, f.filename)))
+                        .map(g => ({ title: g.title, data: g.data }));
+                    return (
+                        <SectionList<TeamFile, MonthSection>
+                            {...common}
+                            sections={sections}
+                            renderItem={({ item: f }) => {
+                                const filed = !!f.doc_type;
+                                const facts = [f.party || (!filed ? f.read_party : null), f.ref || (!filed ? f.read_ref : null)].filter(Boolean).join(' · ');
+                                const when = [dmy(f.doc_date), f.amount != null ? inr(f.amount) : ''].filter(Boolean).join(' · ');
+                                const tint = docTint(f.doc_type);
+                                return (
+                                    <TouchableOpacity activeOpacity={0.85}
+                                        onPress={() => router.push({ pathname: '/team/[id]', params: { id: f.job_id } })}
+                                        style={[styles.row, { backgroundColor: colors.surface, borderLeftColor: tint }]}>
+                                        <View style={[styles.icon, { backgroundColor: `${tint}22` }]}>
+                                            <Ionicons name={iconFor(f) as any} size={20} color={tint} />
+                                        </View>
+                                        <View style={{ flex: 1, gap: 2 }}>
+                                            <Text style={[styles.type, { color: tint }]}>
+                                                {filed ? f.doc_type_label : 'Not filed'}
+                                            </Text>
+                                            {!!facts && <Text style={[styles.facts, { color: colors.text }]} numberOfLines={1}>{facts}</Text>}
+                                            {!!when && <Text style={[styles.meta, { color: colors.textSecondary }]}>{when}</Text>}
+                                            {!!f.doc_details?.description && (
+                                                <Text style={[styles.meta, { color: colors.text }]} numberOfLines={2}>{f.doc_details.description}</Text>
+                                            )}
+                                            <Text style={[styles.meta, styles.small, { color: colors.textSecondary }]} numberOfLines={1}>
+                                                {[f.filename, f.posted_by ? displayName(f.posted_by.name) : null, `${age(minutesSince(f.posted_at))} ago`].filter(Boolean).join(' · ')}
+                                            </Text>
+                                        </View>
+                                        {types.length > 0 && (
+                                            <TouchableOpacity onPress={() => setEditing(f)} hitSlop={8}
+                                                style={[styles.fileBtn, {
+                                                    borderColor: filed ? colors.border : colors.primary,
+                                                    backgroundColor: filed ? 'transparent' : colors.primary,
+                                                }]}>
+                                                <Text style={[styles.fileBtnText, { color: filed ? colors.textSecondary : '#FFF' }]}>
+                                                    {filed ? 'Edit' : 'File'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                    </TouchableOpacity>
+                                );
+                            }}
+                        />
+                    );
+                })()
             )}
 
             {editing && (
@@ -227,6 +343,14 @@ export default function DocumentsScreen() {
 
 const styles = StyleSheet.create({
     container: { flex: 1 },
+    tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
+    tab: { flex: 1, alignItems: 'center', paddingVertical: 12, borderBottomWidth: 3, borderBottomColor: 'transparent' },
+    tabText: { fontSize: 14, fontWeight: '800' },
+    monthHead: { fontSize: 12, fontWeight: '800', letterSpacing: 0.6, paddingTop: 14, paddingBottom: 8 },
+    gridRow: { flexDirection: 'row', gap: GAP, marginBottom: GAP },
+    cellLoading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+    cellTag: { position: 'absolute', left: 4, right: 4, bottom: 4, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, alignSelf: 'flex-start' },
+    cellTagText: { color: '#FFF', fontSize: 10, fontWeight: '800' },
     top: { paddingHorizontal: 16, paddingTop: 14 },
     search: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, paddingHorizontal: 14, height: 46, marginTop: 2 },
     searchInput: { flex: 1, fontSize: 14, paddingVertical: 0 },

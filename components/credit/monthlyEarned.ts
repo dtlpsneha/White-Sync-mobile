@@ -21,12 +21,34 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 export const monthLabel = (key: string) => `${MONTHS[Number(key.slice(5, 7)) - 1] ?? ''} ${key.slice(0, 4)}`.trim();
 
+const monthKey = (r: IncentiveGainRow) => (r.invoice_date ?? '').slice(0, 7);
+
+/** One month's invoices (by invoice date), most recently paid first. */
+export function invoicesOfMonth(rows: IncentiveGainRow[], key: string): IncentiveGainRow[] {
+    return rows
+        .filter(r => monthKey(r) === key)
+        .sort((x, y) => (y.paid_on ?? '').localeCompare(x.paid_on ?? ''));
+}
+
+/** Every invoice paid in time for this salesperson ('All' for everyone), read a page at a time. null if a page failed. */
+export async function loadAllGains(person: string): Promise<IncentiveGainRow[] | null> {
+    const rows: IncentiveGainRow[] = [];
+    for (let offset = 0; ;) {
+        const r = await loadGains({ salesperson: person === 'All' ? undefined : person, offset, limit: 500 });
+        if (!r.ok) return null;
+        rows.push(...r.data.rows);
+        if (!r.data.has_more || r.data.rows.length === 0) break;
+        offset += r.data.rows.length;
+    }
+    return rows;
+}
+
 /** Newest month first. */
 function byMonth(rows: IncentiveGainRow[]): EarnedMonth[] {
     const months = new Map<string, { amount: number; invoices: Set<string> }>();
     for (const r of rows) {
         // Invoice date's month: an invoice paid in December but dated October counts under October.
-        const key = (r.invoice_date ?? '').slice(0, 7);
+        const key = monthKey(r);
         if (!key) continue;
         const m = months.get(key) ?? { amount: 0, invoices: new Set<string>() };
         m.amount += r.incentive_earned;
@@ -50,14 +72,8 @@ export function useMonthlyEarned(version: string, person: string): EarnedMonth[]
         setMonths(null);
         if (!version) return;
         (async () => {
-            const rows: IncentiveGainRow[] = [];
-            for (let offset = 0; ;) {
-                const r = await loadGains({ salesperson: person === 'All' ? undefined : person, offset, limit: 500 });
-                if (cancelled || !r.ok) return;
-                rows.push(...r.data.rows);
-                if (!r.data.has_more || r.data.rows.length === 0) break;
-                offset += r.data.rows.length;
-            }
+            const rows = await loadAllGains(person);
+            if (cancelled || !rows) return;
             setMonths(byMonth(rows));
         })();
         return () => { cancelled = true; };

@@ -14,10 +14,14 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { PickedFile } from '@/services/teamApi';
 import { pickAttachment } from './Attach';
 import { isImageAttachment } from './chatUi';
+import { Quote, QuoteBar, withQuote } from './ReplyQuote';
 
-export function DirectComposer({ onSend, placeholder }: {
+export function DirectComposer({ onSend, placeholder, quote, onClearQuote }: {
     onSend: (text: string, file: PickedFile | null) => Promise<boolean>;
     placeholder: string;
+    /** Set by swiping a message to the right: the send starts with it. */
+    quote?: Quote | null;
+    onClearQuote?: () => void;
 }) {
     const theme = useColorScheme() ?? 'light';
     const colors = Colors[theme];
@@ -29,13 +33,14 @@ export function DirectComposer({ onSend, placeholder }: {
     const send = async () => {
         if (!canSend) return;
         setSending(true);
-        const ok = await onSend(text.trim(), file);
+        const ok = await onSend(withQuote(quote, text.trim()), file);
         setSending(false);
         if (ok) { setText(''); setFile(null); }
     };
 
     return (
         <View style={[styles.wrap, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+            {quote && <QuoteBar quote={quote} onClear={() => onClearQuote?.()} colors={colors} />}
             {file && (
                 <View style={[styles.preview, { backgroundColor: colors.background, borderColor: colors.border }]}>
                     {isImageAttachment(file.mimeType, file.name)

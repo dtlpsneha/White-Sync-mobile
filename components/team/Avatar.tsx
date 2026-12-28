@@ -6,7 +6,7 @@ import { initials, personColor, SMARTOPS_GREEN } from './chatUi';
 
 /** A rounded initials tile in the person's own colour -- or, for SmartOps' own posts, its
  * badge, so a notice from SmartOps is never mistaken for a colleague's message. */
-export function Avatar({ name, size = 34, smartops = false }: { name?: string | null; size?: number; smartops?: boolean }) {
+export function Avatar({ name, size = 34, smartops = false, round = false }: { name?: string | null; size?: number; smartops?: boolean; round?: boolean }) {
     if (smartops) {
         return (
             <View style={[styles.circle, { width: size, height: size, borderRadius: Math.round(size * 0.31), backgroundColor: SMARTOPS_GREEN }]}>
@@ -16,7 +16,7 @@ export function Avatar({ name, size = 34, smartops = false }: { name?: string | 
     }
     const color = personColor(name);
     return (
-        <View style={[styles.circle, { width: size, height: size, borderRadius: Math.round(size * 0.31), backgroundColor: color }]}>
+        <View style={[styles.circle, { width: size, height: size, borderRadius: round ? size / 2 : Math.round(size * 0.31), backgroundColor: color }]}>
             <Text style={[styles.text, { fontSize: size * 0.38 }]}>{initials(name)}</Text>
         </View>
     );

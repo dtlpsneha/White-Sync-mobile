@@ -331,7 +331,7 @@ export default function SalesOrderDetailScreen() {
 
             {/* Viewer for the attachment */}
             <Modal visible={!!viewer} animationType="slide" onRequestClose={() => setViewer(null)}>
-                <View style={[styles.container, { backgroundColor: '#111827' }]}>
+                <View style={[styles.container, { backgroundColor: '#111827', paddingBottom: insets.bottom }]}>
                     <View style={[styles.viewerBar, { paddingTop: insets.top + 8 }]}>
                         <TouchableOpacity onPress={() => setViewer(null)} style={styles.iconBtn} hitSlop={8}>
                             <Ionicons name="close" size={24} color="#FFF" />
