@@ -163,7 +163,7 @@ export function JobBubble({ job, mine, showAuthor, meId, theme, colors, onPress,
             smartops={job.by_smartops} selected={selected}>
             {!!job.attachment && (
                 <View style={{ gap: 4 }}>
-                    <TeamImage a={job.attachment} colors={colors} width={width} />
+                    <TeamImage a={job.attachment} colors={colors} width={width} onLongPress={onLongPress} />
                     <FiledAs a={job.attachment} colors={colors} />
                     {!!readLine(job.attachment) && (
                         <Text style={[styles.read, { color: job.attachment.read_failed ? colors.warning : colors.textSecondary }]}>
@@ -222,7 +222,7 @@ export function ReplyBubble({ reply, mine, showAuthor, theme, colors, onRetryRea
     return (
         <Shell mine={mine} showAuthor={showAuthor} authorName={reply.author.name} theme={theme} colors={colors}
             onPress={onPress} onLongPress={onLongPress} selected={selected}>
-            {!!reply.attachment && <TeamImage a={reply.attachment} colors={colors} width={width} />}
+            {!!reply.attachment && <TeamImage a={reply.attachment} colors={colors} width={width} onLongPress={onLongPress} />}
             {!!reply.attachment && <FiledAs a={reply.attachment} colors={colors} />}
             {!!reply.attachment && <ReadState a={reply.attachment} colors={colors} onRetry={onRetryRead} retrying={retrying} />}
             {!!reply.attachment && <ItemsList a={reply.attachment} colors={colors} />}

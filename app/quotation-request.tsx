@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { ActivityIndicator, Alert, BackHandler, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Keyboard, Alert, BackHandler, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
@@ -22,7 +22,7 @@ import {
     matchItems,
 } from '@/services/quotationRequest';
 import { SaveResult, SaveResultDialog } from '@/components/quotation/SaveResultDialog';
-import { pickAttachment } from '@/components/team/Attach';
+import { AttachSheet } from '@/components/team/Attach';
 import { onSharedFile, takeSharedFile } from '@/services/shareInbox';
 import { PickedFile } from '@/services/teamApi';
 import { apiUrl } from '@/constants/config';
@@ -58,6 +58,7 @@ export default function QuotationRequestScreen() {
     const [newCustomer, setNewCustomer] = useState('');
     const [notes, setNotes] = useState('');
     const [attachments, setAttachments] = useState<Attachment[]>([]);
+    const [attaching, setAttaching] = useState(false);
     const [saving, setSaving] = useState(false);
     // Checked and set at once, so a double tap cannot save twice.
     const busy = useRef(false);
@@ -282,6 +283,7 @@ export default function QuotationRequestScreen() {
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
             <Stack.Screen options={{ headerShown: false }} />
+            <AttachSheet visible={attaching} onClose={() => setAttaching(false)} onPicked={addAttachment} />
             <SaveResultDialog
                 result={saveResult}
                 onClose={() => { setSaveResult(null); router.back(); }}
@@ -417,7 +419,7 @@ export default function QuotationRequestScreen() {
                                 </TouchableOpacity>
                             </View>
                         ))}
-                        <TouchableOpacity style={[styles.addItemBtn, { borderColor: colors.primary }]} onPress={() => pickAttachment(addAttachment)}>
+                        <TouchableOpacity style={[styles.addItemBtn, { borderColor: colors.primary }]} onPress={() => { Keyboard.dismiss(); setAttaching(true); }}>
                             <Ionicons name="attach" size={18} color={colors.primary} />
                             <Text style={[styles.addItemText, { color: colors.primaryVariant }]}>Add attachment</Text>
                         </TouchableOpacity>

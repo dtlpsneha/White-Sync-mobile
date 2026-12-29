@@ -42,7 +42,7 @@ export function DirectBubble({ message, theme, colors, onDelete, onLongPress }: 
                         <>
                             {!!f && (
                                 <TeamImage a={{ document_id: message.id, filename: f.name, mime: f.mime, file_url: f.url }}
-                                    colors={colors} width={maxWidth - 27} />
+                                    colors={colors} width={maxWidth - 27} onLongPress={onLongPress} />
                             )}
                             {!!message.text && <ExpandableText text={message.text} style={[styles.body, { color: colors.text }]} accent={colors.primary} />}
                         </>

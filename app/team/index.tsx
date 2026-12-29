@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 
 import { DayDivider, JobBubble } from '@/components/team/Bubbles';
+import { JumpToBottom } from '@/components/team/JumpToBottom';
 import { Quote, SwipeToReply } from '@/components/team/ReplyQuote';
 import { onSharedFile, takeSharedFile } from '@/services/shareInbox';
 import { dayLabel, displayName, sameDay } from '@/components/team/chatUi';
@@ -343,29 +344,35 @@ export default function TeamScreen() {
                     ) : items.length === 0 ? (
                         <EmptyChat colors={colors} />
                     ) : (
-                        <FlatList
-                            ref={chatRef}
-                            inverted
-                            data={items}
-                            keyExtractor={i => (i.type === 'job' ? i.job.id : i.key)}
-                            renderItem={({ item }) => item.type === 'day'
-                                ? <DayDivider label={item.label} colors={colors} />
-                                : <SwipeToReply enabled={!item.job.deleted && !chosen.length}
-                                    onReply={() => setQuote({ name: item.job.author.name, text: item.job.body })}>
-                                    <JobBubble job={item.job} mine={item.job.author.id === me} showAuthor={item.showAuthor}
-                                        meId={me} theme={theme} colors={colors}
-                                        selected={chosen.includes(item.job.id)}
-                                        onPress={() => (chosen.length && !item.job.deleted ? toggle(item.job.id) : open(item.job.id))}
-                                        onDelete={chosen.length ? undefined : () => askDelete(item.job)}
-                                        onLongPress={item.job.deleted ? undefined : () => toggle(item.job.id)} />
-                                </SwipeToReply>}
-                            extraData={chosen}
-                            contentContainerStyle={{ paddingVertical: 10 }}
-                            onEndReached={loadOlderPosts}
-                            onEndReachedThreshold={0.4}
-                            ListFooterComponent={loadingOlder ? <ActivityIndicator style={{ margin: 16 }} color={colors.primary} /> : undefined}
-                            keyboardShouldPersistTaps="handled"
-                        />
+                        <JumpToBottom colors={colors} onPress={() => chatRef.current?.scrollToOffset({ offset: 0, animated: true })}>
+                            {onScroll => (
+                                <FlatList
+                                    ref={chatRef}
+                                    onScroll={onScroll}
+                                    scrollEventThrottle={32}
+                                    inverted
+                                    data={items}
+                                    keyExtractor={i => (i.type === 'job' ? i.job.id : i.key)}
+                                    renderItem={({ item }) => item.type === 'day'
+                                        ? <DayDivider label={item.label} colors={colors} />
+                                        : <SwipeToReply enabled={!item.job.deleted && !chosen.length}
+                                            onReply={() => setQuote({ name: item.job.author.name, text: item.job.body })}>
+                                            <JobBubble job={item.job} mine={item.job.author.id === me} showAuthor={item.showAuthor}
+                                                meId={me} theme={theme} colors={colors}
+                                                selected={chosen.includes(item.job.id)}
+                                                onPress={() => (chosen.length && !item.job.deleted ? toggle(item.job.id) : open(item.job.id))}
+                                                onDelete={chosen.length ? undefined : () => askDelete(item.job)}
+                                                onLongPress={item.job.deleted ? undefined : () => toggle(item.job.id)} />
+                                        </SwipeToReply>}
+                                    extraData={chosen}
+                                    contentContainerStyle={{ paddingVertical: 10 }}
+                                    onEndReached={loadOlderPosts}
+                                    onEndReachedThreshold={0.4}
+                                    ListFooterComponent={loadingOlder ? <ActivityIndicator style={{ margin: 16 }} color={colors.primary} /> : undefined}
+                                    keyboardShouldPersistTaps="handled"
+                                />
+                            )}
+                        </JumpToBottom>
                     )}
                     <Composer
                         onSend={post}
