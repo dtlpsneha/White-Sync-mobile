@@ -19,7 +19,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { DayDivider, JobBubble } from '@/components/team/Bubbles';
 import { Quote, SwipeToReply } from '@/components/team/ReplyQuote';
-import { takeSharedFile } from '@/services/shareInbox';
+import { onSharedFile, takeSharedFile } from '@/services/shareInbox';
 import { dayLabel, displayName, sameDay } from '@/components/team/chatUi';
 import { Composer, ComposerChip } from '@/components/team/Composer';
 import { JobRow } from '@/components/team/JobRow';
@@ -226,8 +226,12 @@ export default function TeamScreen() {
     // A file shared into the app from another app: offered in the box, asking what it is first.
     const [incomingFile, setIncomingFile] = useState<PickedFile | null>(null);
     useFocusEffect(() => {
-        const shared = takeSharedFile();
-        if (shared) setIncomingFile(shared);
+        const take = () => {
+            const shared = takeSharedFile('team');
+            if (shared) setIncomingFile(shared);
+        };
+        take();
+        return onSharedFile(take);
     });
     const toggle = (id: string) => setChosen(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
     // Delete: offered when every chosen message is my own and still there. Each one is

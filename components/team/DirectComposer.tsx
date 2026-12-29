@@ -4,13 +4,15 @@
  * "file as", no voice note and no names to tap.
  */
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from 'expo-router';
 
 import { Colors, Radius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { takeSharedFile } from '@/services/shareInbox';
 import { PickedFile } from '@/services/teamApi';
 import { pickAttachment } from './Attach';
 import { isImageAttachment } from './chatUi';
@@ -29,6 +31,12 @@ export function DirectComposer({ onSend, placeholder, quote, onClearQuote }: {
     const [file, setFile] = useState<PickedFile | null>(null);
     const [sending, setSending] = useState(false);
     const canSend = !sending && (!!text.trim() || !!file);
+
+    // A file shared from another app, for the person just picked: it waits here for Send.
+    useFocusEffect(useCallback(() => {
+        const shared = takeSharedFile('dmThread');
+        if (shared) setFile(shared);
+    }, []));
 
     const send = async () => {
         if (!canSend) return;

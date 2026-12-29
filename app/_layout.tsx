@@ -1,9 +1,12 @@
 // Expo Router 58 carries its own React Navigation; the theme must come from it to reach its screens.
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationProvider, useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { useShareIntent } from 'expo-share-intent';
-import { setSharedFile } from '../services/shareInbox';
+import * as SecureStore from 'expo-secure-store';
+import { ShareTargetPopup } from '../components/ShareTargetPopup';
+import { hasSharedFile, setSharedFile, ShareTarget } from '../services/shareInbox';
+import type { PickedFile } from '../services/teamApi';
 import { setSessionExpiredHandler } from '@/utils/api';
 import { signOut, toLogin } from '@/utils/signOut';
 import { StatusBar } from 'expo-status-bar';
@@ -19,7 +22,7 @@ import { Colors } from '@/constants/theme';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { NotificationPopup } from '@/components/NotificationPopup';
 import { NotificationModal } from '@/components/NotificationModal';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 // Must be imported at module scope so the background task is defined before
 // the runtime tries to execute it (even when the app is not fully mounted).
@@ -44,17 +47,31 @@ function RootLayoutContent() {
   // module, so it is switched off there.
   const inExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent({ disabled: inExpoGo });
+  const [shared, setShared] = useState<PickedFile | null>(null); // waiting for "where should it go?"
   useEffect(() => {
     if (!hasShareIntent) return;
     const first = shareIntent.files?.[0];
-    if (first) {
-        setSharedFile({ uri: first.path, name: first.fileName, mimeType: first.mimeType });
-        router.navigate('/team');
-    }
+    if (first) setShared({ uri: first.path, name: first.fileName, mimeType: first.mimeType });
     resetShareIntent();
     // resetShareIntent changes every render; hasShareIntent is what asks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasShareIntent, shareIntent, router]);
+  }, [hasShareIntent, shareIntent]);
+
+  const sendShared = async (target: ShareTarget) => {
+    const file = shared;
+    if (!file) return;
+    if (!(await SecureStore.getItemAsync('session_cookies'))) {
+      Alert.alert('Sign in first', 'Sign in to White Sync, then share the file again.');
+      return;
+    }
+    setSharedFile(file, target);
+    // The screen may already be open and have taken it; otherwise open it.
+    if (!hasSharedFile()) return;
+    if (target === 'team') router.navigate('/team');
+    else if (target === 'dm') router.navigate('/team/direct');
+    else if (target === 'quote') router.push('/quotation-request' as any);
+    else router.push('/sales-orders/create' as any);
+  };
 
   // Any request can find that ERPNext ended the session: clear this phone's copy and
   // go to login once, instead of each screen showing "Server error (401)".
@@ -78,6 +95,11 @@ function RootLayoutContent() {
         <Stack screenOptions={{ headerShown: false, animation: 'fade_from_bottom', animationDuration: 280, animationTypeForReplace: 'push', contentStyle: { backgroundColor: Colors[theme].background } }} />
         <NotificationPopup />
         <NotificationModal />
+        <ShareTargetPopup
+          file={shared}
+          onPick={target => { sendShared(target); setShared(null); }}
+          onClose={() => setShared(null)}
+        />
       </View>
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
     </NavigationProvider>

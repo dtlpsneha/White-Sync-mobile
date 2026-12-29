@@ -16,7 +16,8 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { checkDirect } from '@/services/directAlerts';
-import { DirectConversation, People, shortTime, team } from '@/services/teamApi';
+import { onSharedFile, setSharedFile, takeSharedFile } from '@/services/shareInbox';
+import { DirectConversation, People, PickedFile, shortTime, team } from '@/services/teamApi';
 import { onSessionEnd } from '@/utils/sessionCache';
 
 // Coming back to the app refreshes at once, so a slower check costs little.
@@ -34,6 +35,7 @@ export default function DirectListScreen() {
     const [error, setError] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
     const [q, setQ] = useState('');
+    const [sharing, setSharing] = useState<PickedFile | null>(null); // shared from another app: who gets it?
 
     const peopleLoaded = useRef(false);
     // Asked again with each check until it arrives: without it only the conversations show.
@@ -50,7 +52,7 @@ export default function DirectListScreen() {
         setRefreshing(false);
     }, [loadPeople]);
 
-    useEffect(() => onSessionEnd(() => { peopleLoaded.current = false; setRows(null); setPeople(null); setError(null); }), []);
+    useEffect(() => onSessionEnd(() => { peopleLoaded.current = false; setRows(null); setPeople(null); setError(null); setSharing(null); }), []);
 
     useFocusEffect(useCallback(() => {
         load();
@@ -59,8 +61,22 @@ export default function DirectListScreen() {
         return () => { clearInterval(timer); app.remove(); };
     }, [load]));
 
-    const open = (id: string, name: string) =>
+    useFocusEffect(useCallback(() => {
+        const take = () => {
+            const shared = takeSharedFile('dm');
+            if (shared) setSharing(shared);
+        };
+        take();
+        return onSharedFile(take);
+    }, []));
+
+    const open = (id: string, name: string) => {
+        if (sharing) {
+            setSharedFile(sharing, 'dmThread');
+            setSharing(null);
+        }
         router.push({ pathname: '/team/direct/[id]', params: { id, name } });
+    };
 
     // Conversations in the server's order (latest first), then everyone without one, by name.
     const list = useMemo<Row[]>(() => {
@@ -86,6 +102,17 @@ export default function DirectListScreen() {
                 align="left"
                 onBack={() => (router.canGoBack() ? router.back() : router.replace('/team'))}
             />
+            {sharing && (
+                <View style={[styles.sharing, { backgroundColor: colors.primarySoft }]}>
+                    <Ionicons name="attach" size={20} color={colors.primary} />
+                    <Text style={[styles.sharingText, { color: colors.text }]} numberOfLines={2}>
+                        Choose who gets {sharing.name || 'this file'}
+                    </Text>
+                    <TouchableOpacity onPress={() => setSharing(null)} hitSlop={10}>
+                        <Text style={[styles.sharingCancel, { color: colors.primary }]}>Cancel</Text>
+                    </TouchableOpacity>
+                </View>
+            )}
             <View style={[styles.search, { backgroundColor: colors.surfaceSecondary }]}>
                 <Ionicons name="search" size={18} color={colors.textSecondary} />
                 <TextInput
@@ -169,5 +196,8 @@ const styles = StyleSheet.create({
     emptyTitle: { fontSize: 18, fontWeight: '900', textAlign: 'center' },
     emptyText: { fontSize: 14, lineHeight: 20, textAlign: 'center', fontWeight: '500' },
     search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, marginVertical: 10, borderRadius: 22, paddingHorizontal: 14 },
+    sharing: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12 },
+    sharingText: { flex: 1, fontSize: 13.5, fontWeight: '700' },
+    sharingCancel: { fontSize: 13.5, fontWeight: '800' },
     searchText: { flex: 1, paddingVertical: 9, fontSize: 15 },
 });
