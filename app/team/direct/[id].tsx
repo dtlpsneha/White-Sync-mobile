@@ -13,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { DirectBubble } from '@/components/team/DirectBubble';
 import { DirectComposer } from '@/components/team/DirectComposer';
 import { JumpToBottom } from '@/components/team/JumpToBottom';
-import { Quote, SwipeToReply } from '@/components/team/ReplyQuote';
+import { CHAT_BG, Quote, SwipeToReply } from '@/components/team/ReplyQuote';
 import { DayDivider } from '@/components/team/Bubbles';
 import { dayLabel, displayName, sameDay } from '@/components/team/chatUi';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -119,7 +119,7 @@ export default function DirectThreadScreen() {
                 align="left"
                 onBack={() => (router.canGoBack() ? router.back() : router.replace('/team/direct'))}
             />
-            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            <KeyboardAvoidingView style={{ flex: 1, backgroundColor: CHAT_BG[theme] }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
                 {error && (
                     <TouchableOpacity onPress={() => { setLoading(true); load(); }}
@@ -153,7 +153,7 @@ export default function DirectThreadScreen() {
                                             name: item.message.from_me ? 'You' : displayName(name),
                                             text: item.message.text || (item.message.file ? `Attachment: ${item.message.file.name}` : ''),
                                         })}>
-                                        <DirectBubble message={item.message} theme={theme} colors={colors}
+                                        <DirectBubble message={item.message} theme={theme} colors={colors} them={first}
                                             onDelete={() => askDelete(item.message)} />
                                     </SwipeToReply>}
                                 contentContainerStyle={{ paddingVertical: 10 }}

@@ -19,7 +19,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { DayDivider, JobBubble } from '@/components/team/Bubbles';
 import { JumpToBottom } from '@/components/team/JumpToBottom';
-import { Quote, SwipeToReply } from '@/components/team/ReplyQuote';
+import { CHAT_BG, Quote, SwipeToReply } from '@/components/team/ReplyQuote';
 import { onSharedFile, takeSharedFile } from '@/services/shareInbox';
 import { dayLabel, displayName, sameDay } from '@/components/team/chatUi';
 import { Composer, ComposerChip } from '@/components/team/Composer';
@@ -33,6 +33,7 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { checkDirect } from '@/services/directAlerts';
 import { notificationService } from '@/services/NotificationService';
 import { announceFeed } from '@/services/feedAlerts';
+import { markTeamSeen } from '@/services/teamUnread';
 import { onSessionEnd } from '@/utils/sessionCache';
 import { age, erpSession, Filing, Job, JobView, People, PickedFile, PickedVoice, team } from '@/services/teamApi';
 import * as Notifications from 'expo-notifications';
@@ -103,6 +104,8 @@ export default function TeamScreen() {
         // The chat is "on screen" only on the Chat tab, in focus, with the app in the foreground.
         const viewing = focusedRef.current && tabRef.current === 'chat' && AppState.currentState === 'active';
         announceFeed(fresh, meRef.current, viewing);
+        // Team Chat is open in front of the person: the home bubble starts again from here.
+        if (focusedRef.current && AppState.currentState === 'active') markTeamSeen(fresh).catch(() => undefined);
         setChat(prev => mergeNewestFirst(fresh, prev));
         setOlder(o => o ?? (fresh.length ? r.data.next_before ?? fresh[fresh.length - 1].created_at : null));
         return null;
@@ -142,6 +145,9 @@ export default function TeamScreen() {
             checkDirect()]);
         const err = which === 'chat' ? feedErr : listErr;
         if (direct) setDirectUnread(direct.unread);
+        if (direct && focusedRef.current && AppState.currentState === 'active') {
+            markTeamSeen([], direct.conversations).catch(() => undefined);
+        }
         setError(err);
         setLoading(false);
         setRefreshing(false);
@@ -204,20 +210,6 @@ export default function TeamScreen() {
     };
 
     const open = (id: string) => router.push({ pathname: '/team/[id]', params: { id } });
-
-    /** Hold my own post: delete it for everyone (it stays as "Message deleted"). */
-    const askDelete = (job: Job) => Alert.alert('Delete message?',
-        'It is deleted for everyone and the job is cancelled. Replies stay.', [
-        { text: 'Cancel', style: 'cancel' },
-        {
-            text: 'Delete', style: 'destructive', onPress: async () => {
-                const r = await team.deletePost(job.id);
-                if (!r.ok) { Alert.alert('Not deleted', r.error); return; }
-                setChat(prev => mergeNewestFirst([r.data.job], prev));
-                loadMine();
-            },
-        },
-    ]);
 
     const items = useMemo(() => chatItems(chat), [chat]);
 
@@ -283,17 +275,16 @@ export default function TeamScreen() {
                 subtitle={people ? `${people.people.length} people · ${waiting ? `${waiting} waiting for you` : 'nothing waiting for you'}` : 'Office team'}
                 align="left"
                 onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
-                rightIcon="folder-open-outline"
-                onRightPress={() => router.push('/team/documents')}
             >
                 <View style={[styles.tabs, { backgroundColor: colors.ink2 }]}>
-                    {TABS.map(t => {
-                        const active = t.tab === tab;
-                        const count = t.tab === 'mine' && waiting ? waiting : null;
+                    {/* For me, Open and Sent are grouped under Jobs, to leave the tabs some room. */}
+                    {([['chat', 'Chat'], ['mine', 'Jobs']] as const).map(([to, label]) => {
+                        const active = to === 'chat' ? tab === 'chat' : tab !== 'chat';
+                        const count = to === 'mine' && waiting ? waiting : null;
                         return (
-                            <TouchableOpacity key={t.tab} onPress={() => switchTo(t.tab)} activeOpacity={0.8}
+                            <TouchableOpacity key={to} onPress={() => { if (!active) switchTo(to); }} activeOpacity={0.8}
                                 style={[styles.tab, active && { backgroundColor: '#FFF' }]}>
-                                <Text style={[styles.tabText, { color: active ? '#1F2421' : colors.onInk, fontSize: ms(12.5) }]}>{t.label}</Text>
+                                <Text style={[styles.tabText, { color: active ? '#1F2421' : colors.onInk, fontSize: ms(12.5) }]}>{label}</Text>
                                 {count !== null && (
                                     <View style={[styles.count, { backgroundColor: colors.primary }]}>
                                         <Text style={[styles.countText, { color: '#FFF' }]}>{count}</Text>
@@ -304,14 +295,32 @@ export default function TeamScreen() {
                     })}
                     {/* Private messages are their own screen: this tab opens it. */}
                     <TouchableOpacity onPress={() => router.push('/team/direct')} activeOpacity={0.8} style={styles.tab}>
-                        <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(12.5) }]}>Direct</Text>
+                        <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(12.5) }]}>Personal</Text>
                         {directUnread > 0 && (
                             <View style={[styles.count, { backgroundColor: colors.primary }]}>
                                 <Text style={[styles.countText, { color: '#FFF' }]}>{directUnread > 99 ? '99+' : directUnread}</Text>
                             </View>
                         )}
                     </TouchableOpacity>
+                    {/* The photos and documents shared in the chat: also their own screen. */}
+                    <TouchableOpacity onPress={() => router.push('/team/documents')} activeOpacity={0.8} style={styles.tab}>
+                        <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(12.5) }]} numberOfLines={1}>Media</Text>
+                    </TouchableOpacity>
                 </View>
+                {tab !== 'chat' && (
+                    <View style={styles.subTabs}>
+                        {TABS.filter(t => t.tab !== 'chat').map(t => {
+                            const active = t.tab === tab;
+                            return (
+                                <TouchableOpacity key={t.tab} onPress={() => switchTo(t.tab)} activeOpacity={0.8} hitSlop={6}
+                                    style={[styles.subTab, { borderColor: active ? '#FFF' : colors.ink2 },
+                                        active && { backgroundColor: colors.ink2 }]}>
+                                    <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(12) }]}>{t.label}</Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                )}
             </ScreenHeader>
 
             {error ? (
@@ -323,7 +332,7 @@ export default function TeamScreen() {
                     </TouchableOpacity>
                 </View>
             ) : tab === 'chat' ? (
-                <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                <KeyboardAvoidingView style={{ flex: 1, backgroundColor: CHAT_BG[theme] }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                     keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
                     {chosen.length > 0 && (
                         <SelectionBar count={chosen.length} colors={colors} onShare={shareChosen} onClear={() => setChosen([])}
@@ -361,7 +370,6 @@ export default function TeamScreen() {
                                                 meId={me} theme={theme} colors={colors}
                                                 selected={chosen.includes(item.job.id)}
                                                 onPress={() => (chosen.length && !item.job.deleted ? toggle(item.job.id) : open(item.job.id))}
-                                                onDelete={chosen.length ? undefined : () => askDelete(item.job)}
                                                 onLongPress={item.job.deleted ? undefined : () => toggle(item.job.id)} />
                                         </SwipeToReply>}
                                     extraData={chosen}
@@ -525,6 +533,8 @@ const styles = StyleSheet.create({
         flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
         paddingVertical: 8, borderRadius: 10,
     },
+    subTabs: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: 8 },
+    subTab: { paddingHorizontal: 16, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
     tabText: { fontWeight: '700' },
     count: { minWidth: 18, height: 17, borderRadius: 9, paddingHorizontal: 5, justifyContent: 'center', alignItems: 'center' },
     countText: { fontSize: 10, fontWeight: '800' },

@@ -21,6 +21,7 @@ import { NotificationsProvider } from '@/context/NotificationsContext';
 import { Colors } from '@/constants/theme';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { NotificationPopup } from '@/components/NotificationPopup';
+import { CaptionStamper } from '@/components/team/CaptionStamper';
 import { NotificationModal } from '@/components/NotificationModal';
 import { Alert, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -94,6 +95,7 @@ function RootLayoutContent() {
           * underneath. */}
         <Stack screenOptions={{ headerShown: false, animation: 'fade_from_bottom', animationDuration: 280, animationTypeForReplace: 'push', contentStyle: { backgroundColor: Colors[theme].background } }} />
         <NotificationPopup />
+        <CaptionStamper />
         <NotificationModal />
         <ShareTargetPopup
           file={shared}

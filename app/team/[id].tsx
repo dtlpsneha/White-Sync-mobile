@@ -25,7 +25,7 @@ import { DayDivider, JobTag, ReplyBubble } from '@/components/team/Bubbles';
 import { dayLabel, displayName, kindTint, sameDay } from '@/components/team/chatUi';
 import { Composer, ComposerChip } from '@/components/team/Composer';
 import { PickerSheet } from '@/components/team/PickerSheet';
-import { Quote, SwipeToReply } from '@/components/team/ReplyQuote';
+import { CHAT_BG, Quote, SwipeToReply } from '@/components/team/ReplyQuote';
 import { SelectionBar } from '@/components/team/SelectionBar';
 import { shareMessages } from '@/components/team/shareMessage';
 import { Sheet } from '@/components/team/Sheet';
@@ -182,18 +182,6 @@ export default function JobScreen() {
         attachment: job.attachment, created_at: job.created_at, voice: job.voice, deleted: job.deleted,
     };
 
-    /** Hold my own message: delete it. It stays in the thread as "Message deleted". */
-    const askDelete = (m: Reply) => {
-        const isPost = m.id === post.id;
-        Alert.alert('Delete message?',
-            isPost ? 'It is deleted for everyone and the job is cancelled. Replies stay.' : 'It is deleted for everyone.', [
-            { text: 'Cancel', style: 'cancel' },
-            {
-                text: 'Delete', style: 'destructive',
-                onPress: () => act(() => isPost ? team.deletePost(job.id) : team.deleteReply(job.id, m.id)),
-            },
-        ]);
-    };
     const messages = [post, ...detail.thread];
 
     // Messages chosen for sharing: hold one to start, tap to add or remove, then Share.
@@ -252,7 +240,7 @@ export default function JobScreen() {
                     onOpenQuotation={() => router.push({ pathname: '/quotations/[id]', params: { id: job.erpnext_name! } })} />
             </View>
 
-            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            <KeyboardAvoidingView style={{ flex: 1, backgroundColor: CHAT_BG[theme] }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
                 <ScrollView
                     ref={scrollRef}
@@ -278,7 +266,6 @@ export default function JobScreen() {
                                         retrying={!!m.attachment && rereading === m.attachment.document_id}
                                         selected={chosen.includes(m.id)}
                                         onPress={chosen.length && !m.deleted && m.author ? () => toggle(m.id) : undefined}
-                                        onDelete={chosen.length ? undefined : () => askDelete(m)}
                                         onLongPress={m.deleted || !m.author ? undefined : () => toggle(m.id)} />
                                 </SwipeToReply>
                             </React.Fragment>

@@ -139,21 +139,28 @@ export default function DirectListScreen() {
                     return (
                         <TouchableOpacity onPress={() => open(item.person_id, item.name)} activeOpacity={0.6}
                             style={[styles.row, { backgroundColor: colors.background }]}>
-                            <Avatar name={item.name} size={50} round />
+                            <Avatar name={item.name} size={52} round />
                             <View style={[styles.body, { borderBottomColor: colors.border }]}>
                                 <View style={styles.line}>
                                     <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
                                         {displayName(item.name)}
                                     </Text>
                                     {!!chat && (
-                                        <Text style={[styles.when, { color: unread ? colors.success : colors.textSecondary }]}>
+                                        <Text style={[styles.when, unread > 0
+                                            ? { color: colors.text, fontWeight: '800' }
+                                            : { color: colors.textSecondary }]}>
                                             {shortTime(chat.last_at)}
                                         </Text>
                                     )}
                                 </View>
                                 <View style={styles.line}>
-                                    <Text style={[styles.last, { color: unread ? colors.text : colors.textSecondary }]} numberOfLines={1}>
-                                        {chat ? `${chat.from_me ? 'You: ' : ''}${chat.last_text}` : 'Tap to start a chat'}
+                                    {/* A tick before what I sent, a green pointer before what waits for me. */}
+                                    {!!chat && chat.from_me && <Ionicons name="checkmark" size={16} color={colors.textSecondary} />}
+                                    {unread > 0 && <Ionicons name="caret-forward" size={13} color={colors.success} />}
+                                    <Text style={[styles.last, unread > 0
+                                        ? { color: colors.text, fontWeight: '700' }
+                                        : { color: colors.textSecondary }]} numberOfLines={1}>
+                                        {chat ? chat.last_text || 'Attachment' : 'Tap to start a chat'}
                                     </Text>
                                     {unread > 0 && (
                                         <View style={[styles.count, { backgroundColor: colors.success }]}>
@@ -183,13 +190,13 @@ export default function DirectListScreen() {
 const styles = StyleSheet.create({
     container: { flex: 1 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 16 },
-    body: { flex: 1, paddingVertical: 12, paddingRight: 16, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth },
-    line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    body: { flex: 1, paddingVertical: 14, paddingRight: 16, gap: 5, borderBottomWidth: StyleSheet.hairlineWidth },
+    line: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     name: { flex: 1, fontSize: 16, fontWeight: '700' },
     listError: { paddingHorizontal: 16, paddingVertical: 6 },
     last: { flex: 1, fontSize: 13.5 },
-    when: { fontSize: 11.5, fontWeight: '600' },
-    count: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center' },
+    when: { fontSize: 11.5, fontWeight: '500' },
+    count: { minWidth: 22, height: 20, borderRadius: 4, paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center' },
     countText: { color: '#FFF', fontSize: 11, fontWeight: '800' },
     empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 12, paddingVertical: 40 },
     emptyIcon: { width: 76, height: 76, borderRadius: 38, justifyContent: 'center', alignItems: 'center' },

@@ -15,6 +15,7 @@ import { enterItem } from '@/constants/motion';
 import { Colors, Gradients } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { usePendingAlerts } from '@/hooks/usePendingAlerts';
 import { sessionCache } from '@/utils/sessionCache';
 import { signOut, toLogin } from '@/utils/signOut';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -53,6 +54,7 @@ export default function HomeScreen() {
     const colors = Colors[theme];
     const { s, vs, ms, width } = useResponsive();
     const insets = useSafeAreaInsets();
+    const { pending, clear } = usePendingAlerts();
     const styles = getStyles(theme, { s, vs, ms, width });
 
     const hour = new Date().getHours();
@@ -370,15 +372,34 @@ export default function HomeScreen() {
                         <Animated.View key={item.label} entering={firstVisit ? enterItem(4 + i) : undefined}>
                             <Tappable
                                 style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                                onPress={() => item.mode === 'push' ? router.push(item.route as any) : router.replace(item.route as any)}
+                                onPress={() => {
+                                    clear(item.route);
+                                    if (item.mode === 'push') router.push(item.route as any);
+                                    else router.replace(item.route as any);
+                                }}
                             >
                                 <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
-                                <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
-                                    <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
-                                </LinearGradient>
+                                <View>
+                                    <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
+                                        <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
+                                    </LinearGradient>
+                                    {!!pending[item.route] && (
+                                        <View style={[styles.bubble, { borderColor: colors.surface }]}
+                                            accessibilityLabel={`${pending[item.route].count} new notifications`}>
+                                            <Text style={styles.bubbleText}>
+                                                {pending[item.route].count > 99 ? '99+' : pending[item.route].count}
+                                            </Text>
+                                        </View>
+                                    )}
+                                </View>
                                 <View style={{ flex: 1 }}>
                                     <Text style={[styles.navRowTitle, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
-                                    <Text style={[styles.navRowSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.sub}</Text>
+                                    <Text numberOfLines={1}
+                                        style={[styles.navRowSub, pending[item.route]
+                                            ? { color: colors.text, fontWeight: '700' }
+                                            : { color: colors.textSecondary }]}>
+                                        {pending[item.route]?.latest || item.sub}
+                                    </Text>
                                 </View>
                                 <View style={[styles.navRowChevron, { backgroundColor: colors.surfaceSecondary }]}>
                                     <Ionicons name="chevron-forward" size={16} color={item.to} />
@@ -527,6 +548,11 @@ function getStyles(theme: 'light' | 'dark', { s, vs, ms }: any) {
         },
         navRowTitle: { fontSize: ms(13), fontWeight: '800', letterSpacing: 0.3 },
         navRowSub: { fontSize: ms(11), fontWeight: '500', marginTop: 2 },
+        bubble: {
+            position: 'absolute', top: -6, right: -6, minWidth: ms(20), height: ms(20), borderRadius: ms(10),
+            paddingHorizontal: 4, borderWidth: 2, backgroundColor: '#E5322D', justifyContent: 'center', alignItems: 'center',
+        },
+        bubbleText: { color: '#FFF', fontSize: ms(10), fontWeight: '800' },
         navRowChevron: { width: ms(30), height: ms(30), borderRadius: ms(10), justifyContent: 'center', alignItems: 'center' },
         statGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: s(16), paddingBottom: s(20), gap: s(10) },
         statCell: { width: '48.4%' },
