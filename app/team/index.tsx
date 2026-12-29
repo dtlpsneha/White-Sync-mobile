@@ -278,15 +278,16 @@ export default function TeamScreen() {
             >
                 <View style={[styles.tabs, { backgroundColor: colors.ink2 }]}>
                     {/* For me, Open and Sent are grouped under Jobs, to leave the tabs some room. */}
-                    {([['chat', 'Chat'], ['mine', 'Jobs']] as const).map(([to, label]) => {
+                    {([['chat', 'Chat', 'chatbubbles'], ['mine', 'Jobs', 'briefcase']] as const).map(([to, label, icon]) => {
                         const active = to === 'chat' ? tab === 'chat' : tab !== 'chat';
                         const count = to === 'mine' && waiting ? waiting : null;
                         return (
                             <TouchableOpacity key={to} onPress={() => { if (!active) switchTo(to); }} activeOpacity={0.8}
                                 style={[styles.tab, active && { backgroundColor: '#FFF' }]}>
-                                <Text style={[styles.tabText, { color: active ? '#1F2421' : colors.onInk, fontSize: ms(12.5) }]}>{label}</Text>
+                                <Ionicons name={active ? icon : `${icon}-outline`} size={17} color={active ? colors.primary : colors.onInk} />
+                                <Text style={[styles.tabText, { color: active ? '#1F2421' : colors.onInk, fontSize: ms(10.5) }]} numberOfLines={1}>{label}</Text>
                                 {count !== null && (
-                                    <View style={[styles.count, { backgroundColor: colors.primary }]}>
+                                    <View style={[styles.count, styles.tabCount, { backgroundColor: colors.primary }]}>
                                         <Text style={[styles.countText, { color: '#FFF' }]}>{count}</Text>
                                     </View>
                                 )}
@@ -295,16 +296,18 @@ export default function TeamScreen() {
                     })}
                     {/* Private messages are their own screen: this tab opens it. */}
                     <TouchableOpacity onPress={() => router.push('/team/direct')} activeOpacity={0.8} style={styles.tab}>
-                        <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(12.5) }]}>Personal</Text>
+                        <Ionicons name="paper-plane-outline" size={17} color={colors.onInk} />
+                        <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(10.5) }]} numberOfLines={1}>Direct</Text>
                         {directUnread > 0 && (
-                            <View style={[styles.count, { backgroundColor: colors.primary }]}>
+                            <View style={[styles.count, styles.tabCount, { backgroundColor: colors.primary }]}>
                                 <Text style={[styles.countText, { color: '#FFF' }]}>{directUnread > 99 ? '99+' : directUnread}</Text>
                             </View>
                         )}
                     </TouchableOpacity>
                     {/* The photos and documents shared in the chat: also their own screen. */}
                     <TouchableOpacity onPress={() => router.push('/team/documents')} activeOpacity={0.8} style={styles.tab}>
-                        <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(12.5) }]} numberOfLines={1}>Media</Text>
+                        <Ionicons name="images-outline" size={17} color={colors.onInk} />
+                        <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(10.5) }]} numberOfLines={1}>Media</Text>
                     </TouchableOpacity>
                 </View>
                 {tab !== 'chat' && (
@@ -528,15 +531,16 @@ function parseSeen(raw: string | null): { sid: string | null; ids: string[] } | 
 
 const styles = StyleSheet.create({
     container: { flex: 1 },
-    tabs: { flexDirection: 'row', borderRadius: 14, padding: 4, marginTop: 4, gap: 4 },
+    tabs: { flexDirection: 'row', borderRadius: 12, padding: 3, marginTop: 2, gap: 3 },
     tab: {
-        flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
-        paddingVertical: 8, borderRadius: 10,
+        flex: 1, alignItems: 'center', justifyContent: 'center', gap: 1,
+        paddingVertical: 4, borderRadius: 10,
     },
     subTabs: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: 8 },
     subTab: { paddingHorizontal: 16, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
     tabText: { fontWeight: '700' },
     count: { minWidth: 18, height: 17, borderRadius: 9, paddingHorizontal: 5, justifyContent: 'center', alignItems: 'center' },
+    tabCount: { position: 'absolute', top: 1, left: '55%' },
     countText: { fontSize: 10, fontWeight: '800' },
     banner: {
         flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, marginTop: 10,
