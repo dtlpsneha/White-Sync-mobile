@@ -303,7 +303,7 @@ export default function TeamScreen() {
                 title="Team Chat"
                 subtitle={people ? `${people.people.length} people · ${waiting ? `${waiting} waiting for you` : 'nothing waiting for you'}` : 'Office team'}
                 align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))}
             >
                 <View style={[styles.tabs, { backgroundColor: colors.ink2 }]}>
                     {/* For me, Open and Sent are grouped under Jobs, to leave the tabs some room. */}

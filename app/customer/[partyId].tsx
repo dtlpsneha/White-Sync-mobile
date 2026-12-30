@@ -106,7 +106,7 @@ export default function CustomerProfileScreen() {
 
             <ScreenHeader
                 title={displayName}
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))}
             />
 
             {loading ? (

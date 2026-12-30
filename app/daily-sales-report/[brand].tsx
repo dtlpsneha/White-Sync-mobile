@@ -69,7 +69,7 @@ export default function BrandDetailScreen() {
 
             <ScreenHeader
                 title={brandLabel(params.brand || '').toUpperCase()}
-                onBack={() => router.canGoBack() ? router.back() : router.replace('/home')}
+                onBack={() => router.canGoBack() ? router.back() : router.dismissTo('/home')}
             />
 
             {loading ? (

@@ -73,7 +73,7 @@ export default function CreditControlScreen() {
                 title="Credit Control"
                 subtitle={data ? `${data.customers} customer${data.customers === 1 ? '' : 's'} owe money · ${data.scope === 'mine' ? 'my customers' : 'all customers'}` : 'Who owes what'}
                 align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))}
             >
                 <BandStats items={[
                     { label: 'Outstanding', value: t ? inr(t.outstanding).replace('.00', '') : '—', flex: 1.2 },

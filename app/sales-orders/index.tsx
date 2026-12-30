@@ -31,14 +31,11 @@ export default function SalesOrderScreen() {
     const [searchQuery, setSearchQuery] = useState('');
     const [orders, setOrders] = useState<SalesOrder[] | null>(null);
 
-    // Reached via router.replace (see SideNav), so nothing sits beneath it
-    // on the navigation stack — without this, Android's hardware/gesture
-    // back button exits the app instead of going to Home like the
-    // on-screen back arrow does.
+    // Android's hardware back button goes to Home, like the on-screen arrow.
     useFocusEffect(
         useCallback(() => {
             const onBackPress = () => {
-                router.replace('/home');
+                router.dismissTo('/home');
                 return true;
             };
             const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
@@ -79,7 +76,7 @@ export default function SalesOrderScreen() {
                 title="Customer PO"
                 subtitle="Sales orders in ERPNext"
                 align="left"
-                onBack={() => router.replace('/home')}
+                onBack={() => router.dismissTo('/home')}
             >
                 <BandStats
                     items={[

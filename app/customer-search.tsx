@@ -28,7 +28,7 @@ export default function CustomerSearchScreen() {
 
             <ScreenHeader
                 title="Customer Search"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))}
             >
                 <View style={styles.searchBox}>
                     <Ionicons name="search" size={16} color={colors.primary} />

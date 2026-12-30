@@ -22,7 +22,7 @@ export default function DailySalesReportScreen() {
 
             <ScreenHeader
                 title="Daily Sales Report (Cumulative)"
-                onBack={() => router.canGoBack() ? router.back() : router.replace('/home')}
+                onBack={() => router.canGoBack() ? router.back() : router.dismissTo('/home')}
             />
 
             <ScrollView contentContainerStyle={styles.scrollContent}>

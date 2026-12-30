@@ -104,7 +104,7 @@ export default function MyOrdersScreen() {
                 title="My Orders"
                 subtitle={data ? `${count('all')} since ${dmy(data.since)} · ${whose}` : 'Orders and invoices'}
                 align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))}
                 right={data?.can_see_all && people.length > 0 ? (
                     <TouchableOpacity onPress={() => setPicking(true)} activeOpacity={0.85}
                         style={[styles.scope, salesperson ? { backgroundColor: colors.primary } : null]}>

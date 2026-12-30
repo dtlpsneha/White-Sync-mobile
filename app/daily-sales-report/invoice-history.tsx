@@ -632,7 +632,7 @@ export default function InvoiceHistoryScreen() {
 
             <ScreenHeader
                 title={serviceMode ? 'Service Invoices' : 'Sales Invoice History (Detailed)'}
-                onBack={() => router.canGoBack() ? router.back() : router.replace('/home')}
+                onBack={() => router.canGoBack() ? router.back() : router.dismissTo('/home')}
                 rightIcon={profitRevealed ? 'eye-off-outline' : 'eye-outline'}
                 onRightPress={() => setProfitRevealed(v => !v)}
             />
