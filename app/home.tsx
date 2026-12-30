@@ -16,7 +16,8 @@ import { Colors, Gradients } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { usePendingAlerts } from '@/hooks/usePendingAlerts';
-import { sessionCache } from '@/utils/sessionCache';
+import { readData, saveData, savedLabel } from '@/utils/savedData';
+import { sessionCache, type HomeSnapshot } from '@/utils/sessionCache';
 import { signOut, toLogin } from '@/utils/signOut';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -122,8 +123,9 @@ export default function HomeScreen() {
         setHasSession(sessionActive);
         if (!sessionActive) return;
         await loadUserData();
+        await showSavedStats();
         // Everything above is read from the phone, so the screen can show now.
-        // Figures from ERPNext fill in when they arrive (or update the cached ones).
+        // Figures from ERPNext fill in when they arrive (or update the saved ones).
         setLoading(false);
         await fetchStats();
     };
@@ -159,6 +161,28 @@ export default function HomeScreen() {
                 isManager: isManagerStr === 'true',
             };
         } catch (error) { }
+    };
+
+    /** On a cold start, the figures from last time, dated, until ERPNext answers. */
+    const showSavedStats = async () => {
+        if (sessionCache.home?.statsLoaded) return;
+        const found = await readData<Pick<HomeSnapshot, 'statsMap' | 'summaryStats'>>('home');
+        if (!found) return;
+        const saved = found.data;
+        const label = savedLabel(found.savedAt);
+        setStatsMap(saved.statsMap);
+        setSummaryStats(saved.summaryStats);
+        setLastUpdated(label);
+        setStatsReady(true);
+        if (sessionCache.home) {
+            sessionCache.home = {
+                ...sessionCache.home,
+                statsLoaded: true,
+                statsMap: saved.statsMap,
+                summaryStats: saved.summaryStats,
+                lastUpdated: label,
+            };
+        }
     };
 
     const fetchStats = async () => {
@@ -238,6 +262,7 @@ export default function HomeScreen() {
                     summaryStats: nextSummary,
                     lastUpdated: stamp,
                 };
+                await saveData('home', { statsMap: newStatsMap, summaryStats: nextSummary });
             }
         } catch (error) {
             console.error('[Home] Fetch stats error:', error);

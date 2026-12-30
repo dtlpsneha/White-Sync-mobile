@@ -8,9 +8,8 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors, Radius, Shadow, toneFor } from '@/constants/theme';
 import { API_BASE_URL, apiUrl } from '@/constants/config';
 import { useResponsive } from '@/hooks/useResponsive';
-import Animated from 'react-native-reanimated';
-import { enterRow } from '@/constants/motion';
 import { getOrderFileCounts } from '@/services/orderFiles';
+import { readData, saveData, savedLabel } from '@/utils/savedData';
 
 const IMAGE_HOST = API_BASE_URL;
 
@@ -80,13 +79,27 @@ export default function SalesOrderList({ filter = 'All', searchQuery = '', scrol
 
     const [error, setError] = useState<string | null>(null);
     const hasData = useRef(false);
+    // Set while the list on screen is the one saved last time, not yet refreshed.
+    const [savedAt, setSavedAt] = useState<number | null>(null);
 
     // Fetched when the screen opens and again on return (a new PO then shows), never per
     // keystroke: `filter`/`searchQuery` are applied client-side below.
     useFocusEffect(useCallback(() => {
-        fetchSalesOrders();
+        showSaved().then(fetchSalesOrders);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []));
+
+    /** When the screen opens, last time's list shows until ERPNext answers. */
+    const showSaved = async () => {
+        if (hasData.current) return;
+        const saved = await readData<SalesOrder[]>('sales_orders');
+        if (!saved || hasData.current) return;
+        setAllSalesOrders(saved.data);
+        hasData.current = true;
+        onLoaded?.(saved.data);
+        setSavedAt(saved.savedAt);
+        setLoading(false);
+    };
 
     const fetchSalesOrders = async () => {
         try {
@@ -110,8 +123,10 @@ export default function SalesOrderList({ filter = 'All', searchQuery = '', scrol
 
                 setAllSalesOrders(deduped);
                 hasData.current = true;
+                setSavedAt(null);
                 setError(null);
                 onLoaded?.(deduped);
+                saveData('sales_orders', deduped);
                 getOrderFileCounts(deduped).then(c => { if (c) setFileCounts(c); });
             } else {
                 setError(res.status === 0 ? 'No connection. Pull down to try again.' : `Could not load the orders (${res.status}).`);
@@ -153,7 +168,7 @@ export default function SalesOrderList({ filter = 'All', searchQuery = '', scrol
         return filtered;
     }, [allSalesOrders, filter, searchQuery]);
 
-    const renderItem = ({ item, index }: { item: SalesOrder; index: number }) => {
+    const renderItem = ({ item }: { item: SalesOrder }) => {
         const status = item.workflow_state || item.status || 'Draft';
         const tone = toneFor(theme, orderStatusColor(status));
         const amount = '₹' + Number(item.grand_total || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
@@ -164,7 +179,7 @@ export default function SalesOrderList({ filter = 'All', searchQuery = '', scrol
         const fileCount = fileCounts.get(item.name) ?? ((item.attach || (item as any).attach_image) ? 1 : 0);
 
         return (
-            <Animated.View entering={enterRow(index)}>
+            <View>
                 <TouchableOpacity
                     style={styles.card}
                     activeOpacity={0.8}
@@ -197,7 +212,7 @@ export default function SalesOrderList({ filter = 'All', searchQuery = '', scrol
                         </View>
                     </View>
                 </TouchableOpacity>
-            </Animated.View>
+            </View>
         );
     };
 
@@ -219,6 +234,11 @@ export default function SalesOrderList({ filter = 'All', searchQuery = '', scrol
 
     return (
         <View style={styles.container}>
+            {savedAt ? (
+                <Text style={styles.savedNote}>
+                    Saved list from {savedLabel(savedAt)} · {error ? 'could not update, pull down to retry' : 'updating…'}
+                </Text>
+            ) : null}
             <FlatList
                 removeClippedSubviews={false}
                 data={salesOrders}
@@ -267,6 +287,7 @@ function getStyles(theme: 'light' | 'dark', { s, vs, ms }: any) {
         amountText: { fontSize: ms(15), fontWeight: '800', color: colors.text },
         pill: { borderRadius: Radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
         pillText: { fontSize: 10.5, fontWeight: '800' },
+        savedNote: { color: colors.textSecondary, fontSize: 11.5, fontWeight: '700', textAlign: 'center', paddingBottom: 6 },
         emptyText: { marginTop: 16, fontSize: 16, fontWeight: '600', color: colors.textSecondary },
     });
 }

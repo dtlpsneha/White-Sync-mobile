@@ -6,10 +6,9 @@ import * as SecureStore from 'expo-secure-store';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors, Radius, Shadow, StatusColors, toneFor } from '@/constants/theme';
 import { useResponsive } from '../hooks/useResponsive';
-import Animated from 'react-native-reanimated';
-import { enterRow } from '@/constants/motion';
 import { apiPost } from '@/utils/api';
 import { apiUrl } from '@/constants/config';
+import { readData, saveData, savedLabel } from '@/utils/savedData';
 
 interface Quotation {
     name: string;
@@ -118,13 +117,40 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
     const [error, setError] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
     const hasData = useRef(false);
+    // Set while the list on screen is the one saved last time, not yet refreshed.
+    const [savedAt, setSavedAt] = useState<number | null>(null);
 
     // Fetched when the screen opens and again when you come back to it (after approving a
     // quote, say), never per keystroke: `filter` and `searchQuery` are applied below.
     useFocusEffect(useCallback(() => {
-        fetchQuotations();
+        showSaved().then(fetchQuotations);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []));
+
+    const showList = (list: Quotation[]) => {
+        setAllQuotations(list);
+        hasData.current = true;
+        onLoaded?.(list);
+
+        if (onStatesLoaded) {
+            const states = Array.from(new Set(
+                list
+                    .map(q => (q.dashboard_category || q.workflow_state || q.status || '').trim())
+                    .filter(Boolean)
+            )).sort();
+            onStatesLoaded(states);
+        }
+    };
+
+    /** When the screen opens, last time's list shows until ERPNext answers. */
+    const showSaved = async () => {
+        if (hasData.current) return;
+        const saved = await readData<Quotation[]>('quotations');
+        if (!saved || hasData.current) return;
+        showList(saved.data);
+        setSavedAt(saved.savedAt);
+        setLoading(false);
+    };
 
     const fetchQuotations = async () => {
         try {
@@ -150,19 +176,10 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
                     return true;
                 });
 
-                setAllQuotations(deduped);
-                hasData.current = true;
+                showList(deduped);
+                setSavedAt(null);
                 setError(null);
-                onLoaded?.(deduped);
-
-                if (onStatesLoaded) {
-                    const states = Array.from(new Set(
-                        deduped
-                            .map(q => (q.dashboard_category || q.workflow_state || q.status || '').trim())
-                            .filter(Boolean)
-                    )).sort();
-                    onStatesLoaded(states);
-                }
+                saveData('quotations', deduped);
             } else {
                 console.warn('Failed to fetch quotations', res.status);
                 // Keep what is on screen; say the refresh failed rather than show "none".
@@ -256,7 +273,7 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
         return rawName.trim().replace(/\b\w/g, (c: string) => c.toUpperCase()) || 'System';
     };
 
-    const renderItem = useCallback(({ item, index }: { item: Quotation; index?: number }) => {
+    const renderItem = useCallback(({ item }: { item: Quotation }) => {
         const displayStatus = item.display_status || item.workflow_state || item.status || 'Draft';
         const tone = toneFor(theme, quoteStatusColor(displayStatus, item.color));
         const amount = quoteAmount(item);
@@ -268,7 +285,7 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
         const expired = !isNaN(validTime) && validTime < Date.now() - 86400000;
 
         return (
-            <Animated.View entering={enterRow(index ?? 0)}>
+            <View>
                 <TouchableOpacity
                     activeOpacity={0.9}
                     style={styles.card}
@@ -308,7 +325,7 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
                         ) : null}
                     </View>
                 </TouchableOpacity>
-            </Animated.View>
+            </View>
         );
     }, [styles, colors, router, theme]);
 
@@ -343,6 +360,11 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
 
     return (
         <View style={styles.container}>
+            {savedAt ? (
+                <Text style={styles.savedNote}>
+                    Saved list from {savedLabel(savedAt)} · {error ? 'could not update, pull down to retry' : 'updating…'}
+                </Text>
+            ) : null}
             {scrollEnabled ? (
                 <FlatList
                     data={quotations}
@@ -362,8 +384,8 @@ export default function QuotationList({ filter = 'All', searchQuery = '', scroll
                 />
             ) : (
                 <View style={styles.listContent}>
-                    {quotations.map((item, i) => (
-                        <View key={item.name}>{renderItem({ item, index: i })}</View>
+                    {quotations.map(item => (
+                        <View key={item.name}>{renderItem({ item })}</View>
                     ))}
                 </View>
             )}
@@ -402,6 +424,7 @@ function getStyles(theme: 'light' | 'dark', { s, vs, ms }: any) {
         marginText: { fontSize: 11, fontWeight: '800' },
         validRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
         validText: { fontSize: 11.5, fontWeight: '700' },
+        savedNote: { color: colors.textSecondary, fontSize: 11.5, fontWeight: '700', textAlign: 'center', paddingBottom: 6 },
         emptyText: { color: colors.textSecondary, fontSize: 15, marginTop: 12, fontWeight: '600' },
     });
 }

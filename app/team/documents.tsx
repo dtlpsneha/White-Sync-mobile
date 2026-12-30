@@ -85,7 +85,7 @@ function MediaCell({ f, size, colors, onOpen, onFile }: {
 }
 
 
-export default function DocumentsScreen() {
+export function MediaPane({ embedded = false }: { embedded?: boolean }) {
     const router = useRouter();
     const theme = useColorScheme() ?? 'light';
     const colors = Colors[theme];
@@ -169,14 +169,7 @@ export default function DocumentsScreen() {
     ];
     const iconFor = (f: TeamFile) => types.find(t => t.key === f.doc_type)?.icon ?? 'help-circle-outline';
 
-    return (
-        <View style={[styles.container, { backgroundColor: colors.background }]}>
-            <ScreenHeader
-                title="Documents"
-                subtitle={counts.all !== undefined ? `${counts.all} files in Team Chat` : 'Files in Team Chat'}
-                align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/team'))}
-            >
+    const searchBar = (
                 <View style={[styles.search, { backgroundColor: colors.ink2 }]}>
                     <Ionicons name="search" size={18} color={colors.onInkMuted} />
                     <TextInput style={[styles.searchInput, { color: '#FFF' }]} value={query} onChangeText={setQuery}
@@ -188,7 +181,20 @@ export default function DocumentsScreen() {
                         </TouchableOpacity>
                     )}
                 </View>
-            </ScreenHeader>
+    );
+
+    return (
+        <View style={[styles.container, { backgroundColor: colors.background }]}>
+            {embedded ? searchBar : (
+                <ScreenHeader
+                title="Documents"
+                subtitle={counts.all !== undefined ? `${counts.all} files in Team Chat` : 'Files in Team Chat'}
+                align="left"
+                onBack={() => (router.canGoBack() ? router.back() : router.replace('/team'))}
+                >
+                    {searchBar}
+                </ScreenHeader>
+            )}
 
             <View style={[styles.tabs, { borderBottomColor: colors.border }]}>
                 {(['media', 'docs'] as const).map(t => {
@@ -376,3 +382,8 @@ const styles = StyleSheet.create({
     notice: { flexDirection: 'row', alignItems: 'center', gap: 10, margin: 14, padding: 14, borderWidth: 1, borderRadius: Radius.md },
     noticeText: { flex: 1, fontSize: 14, fontWeight: '600' },
 });
+
+/** Media as its own screen (old links still open it). */
+export default function DocumentsScreen() {
+    return <MediaPane />;
+}

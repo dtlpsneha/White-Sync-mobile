@@ -26,7 +26,7 @@ const POLL_MS = 15000;
 /** One line of the list: a person, with our conversation if there is one. */
 type Row = { person_id: string; name: string; chat: DirectConversation | null };
 
-export default function DirectListScreen() {
+export function DirectPane({ embedded = false }: { embedded?: boolean }) {
     const router = useRouter();
     const theme = useColorScheme() ?? 'light';
     const colors = Colors[theme];
@@ -96,12 +96,14 @@ export default function DirectListScreen() {
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
-            <ScreenHeader
-                title="Private messages"
-                subtitle="Only you and the other person see these"
-                align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/team'))}
-            />
+            {!embedded && (
+                <ScreenHeader
+                    title="Private messages"
+                    subtitle="Only you and the other person see these"
+                    align="left"
+                    onBack={() => (router.canGoBack() ? router.back() : router.replace('/team'))}
+                />
+            )}
             {sharing && (
                 <View style={[styles.sharing, { backgroundColor: colors.primarySoft }]}>
                     <Ionicons name="attach" size={20} color={colors.primary} />
@@ -208,3 +210,8 @@ const styles = StyleSheet.create({
     sharingCancel: { fontSize: 13.5, fontWeight: '800' },
     searchText: { flex: 1, paddingVertical: 9, fontSize: 15 },
 });
+
+/** Private messages as its own screen (the share flow and old links still open it). */
+export default function DirectListScreen() {
+    return <DirectPane />;
+}

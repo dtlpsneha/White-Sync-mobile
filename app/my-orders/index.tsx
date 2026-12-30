@@ -24,6 +24,7 @@ import { BandStats } from '@/components/ui/Midnight';
 import { Colors, Radius, Shadow } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { MyOrders, OrderRow, OrderStatus, team } from '@/services/teamApi';
+import { readData, saveData, savedLabel } from '@/utils/savedData';
 
 
 export default function MyOrdersScreen() {
@@ -40,6 +41,9 @@ export default function MyOrdersScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const asked = useRef(0);
+    // Set while the list on screen is the one saved last time, not yet refreshed.
+    const [savedAt, setSavedAt] = useState<number | null>(null);
+    const answered = useRef(false);
 
     const load = useCallback(async (s: OrderStatus | null, sp: string | null, q: string) => {
         const mine = ++asked.current;
@@ -50,6 +54,19 @@ export default function MyOrdersScreen() {
         if (!r.ok) { setError(r.error); return; }
         setError(null);
         setData(r.data);
+        answered.current = true;
+        setSavedAt(null);
+        // Only the unfiltered list is kept: it is what the screen opens with.
+        if (!s && !sp && !q) saveData('my_orders', r.data);
+    }, []);
+
+    // When the screen opens, last time's list shows until SmartOps answers.
+    useEffect(() => {
+        readData<MyOrders>('my_orders').then(saved => {
+            if (!saved || answered.current) return;
+            setData(saved.data);
+            setSavedAt(saved.savedAt);
+        });
     }, []);
 
     // The filters as last asked for, so coming back reloads them without re-running per keystroke.
@@ -135,7 +152,13 @@ export default function MyOrdersScreen() {
                 </ScrollView>
             </View>
 
-            {error ? (
+            {savedAt && !status && !salesperson && !query ? (
+                <Text style={[styles.savedNote, { color: colors.textSecondary }]}>
+                    Saved list from {savedLabel(savedAt)} · {error ? 'could not update, pull down to retry' : 'updating…'}
+                </Text>
+            ) : null}
+
+            {error && !(savedAt && !status && !salesperson && !query) ? (
                 <View style={[styles.notice, { backgroundColor: colors.surface, borderColor: colors.danger }]}>
                     <Ionicons name="alert-circle-outline" size={22} color={colors.danger} />
                     <Text style={[styles.noticeText, { color: colors.text }]}>{error}</Text>
@@ -248,6 +271,7 @@ const styles = StyleSheet.create({
     tag: { borderRadius: Radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
     tagText: { fontSize: 11, fontWeight: '800' },
     amount: { fontSize: 14, fontWeight: '800' },
+    savedNote: { fontSize: 11.5, fontWeight: '700', textAlign: 'center', paddingTop: 6 },
     empty: { alignItems: 'center', gap: 10, marginTop: 60 },
     emptyText: { fontSize: 14, fontWeight: '600' },
     notice: { flexDirection: 'row', alignItems: 'center', gap: 10, margin: 14, padding: 14, borderWidth: 1, borderRadius: Radius.md },
