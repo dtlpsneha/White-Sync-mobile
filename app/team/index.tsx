@@ -18,8 +18,12 @@ import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 
 import { DayDivider, JobBubble } from '@/components/team/Bubbles';
-import { Quote, SwipeToReply } from '@/components/team/ReplyQuote';
-import { takeSharedFile } from '@/services/shareInbox';
+import { DirectPane } from '@/app/team/direct/index';
+import { MediaPane } from '@/app/team/documents';
+import Animated, { ReduceMotion, SlideInLeft, SlideInRight, SlideOutLeft, SlideOutRight } from 'react-native-reanimated';
+import { JumpToBottom } from '@/components/team/JumpToBottom';
+import { CHAT_BG, Quote, SwipeToReply } from '@/components/team/ReplyQuote';
+import { onSharedFile, takeSharedFile } from '@/services/shareInbox';
 import { dayLabel, displayName, sameDay } from '@/components/team/chatUi';
 import { Composer, ComposerChip } from '@/components/team/Composer';
 import { JobRow } from '@/components/team/JobRow';
@@ -32,6 +36,7 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { checkDirect } from '@/services/directAlerts';
 import { notificationService } from '@/services/NotificationService';
 import { announceFeed } from '@/services/feedAlerts';
+import { markTeamSeen } from '@/services/teamUnread';
 import { onSessionEnd } from '@/utils/sessionCache';
 import { age, erpSession, Filing, Job, JobView, People, PickedFile, PickedVoice, team } from '@/services/teamApi';
 import * as Notifications from 'expo-notifications';
@@ -44,6 +49,9 @@ const TABS: { tab: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] 
     { tab: 'open', label: 'Open', icon: 'time' },
     { tab: 'sent', label: 'Sent', icon: 'paper-plane' },
 ];
+/** What the page shows: one of the Team Chat tabs, or Direct / Media. */
+type Slot = Tab | 'direct' | 'media';
+const TAB_ORDER: Slot[] = ['chat', 'mine', 'open', 'sent', 'direct', 'media'];
 // The chat checks for new posts this often while it is open. A Team alert, or coming back
 // to the app, refreshes at once, so a slower check costs little and saves battery and data.
 const POLL_MS = 15000;
@@ -52,6 +60,12 @@ const SEEN_KEY = 'team_seen_mine';
 const GROUP_GAP_MS = 10 * 60 * 1000;
 
 type ChatItem = { type: 'job'; job: Job; showAuthor: boolean } | { type: 'day'; key: string; label: string };
+
+/** What Team Chat showed last for the person signed in: reopening draws it at once, then refreshes. */
+const warm: { chat: Job[]; mine: Job[] | null; people: People | null; directUnread: number } = {
+    chat: [], mine: null, people: null, directUnread: 0,
+};
+onSessionEnd(() => { warm.chat = []; warm.mine = null; warm.people = null; warm.directUnread = 0; });
 
 export default function TeamScreen() {
     const router = useRouter();
@@ -65,16 +79,17 @@ export default function TeamScreen() {
         () => (lr ? { doc_type: 'dispatch_lr', details: { invoices: String(lr), invoice_numbers: String(lrNumber || '') } } : null),
         [lr, lrNumber]);
     const [tab, setTab] = useState<Tab>('chat');
-    const [chat, setChat] = useState<Job[]>([]);          // newest first
+    const [chat, setChat] = useState<Job[]>(() => warm.chat);          // newest first
     const [older, setOlder] = useState<string | null>(null);
     const [list, setList] = useState<Job[]>([]);
-    const [mine, setMine] = useState<Job[] | null>(null);
-    const [people, setPeople] = useState<People | null>(null);
+    const [mine, setMine] = useState<Job[] | null>(() => warm.mine);
+    const [people, setPeople] = useState<People | null>(() => warm.people);
     const [error, setError] = useState<string | null>(null);
-    const [loading, setLoading] = useState(true);
+    // Drawn at once when Team Chat was open before in this sign-in; the spinner only shows the first time.
+    const [loading, setLoading] = useState(() => warm.chat.length === 0);
     const [refreshing, setRefreshing] = useState(false);
     const [loadingOlder, setLoadingOlder] = useState(false);
-    const [directUnread, setDirectUnread] = useState(0);     // private messages waiting for me
+    const [directUnread, setDirectUnread] = useState(() => warm.directUnread);     // private messages waiting for me
     const tabRef = useRef<Tab>('chat'); // the tab a poll that is already running should fill
     const chatRef = useRef<FlatList<ChatItem>>(null);
     const me = people?.me.id;
@@ -89,7 +104,7 @@ export default function TeamScreen() {
     const loadPeople = useCallback(() => {
         const gen = session.current;
         team.people().then(r => {
-            if (r.ok && gen === session.current) { peopleLoaded.current = true; meRef.current = r.data.me.id; setPeople(r.data); }
+            if (r.ok && gen === session.current) { peopleLoaded.current = true; meRef.current = r.data.me.id; setPeople(r.data); warm.people = r.data; }
         });
     }, []);
 
@@ -102,7 +117,10 @@ export default function TeamScreen() {
         // The chat is "on screen" only on the Chat tab, in focus, with the app in the foreground.
         const viewing = focusedRef.current && tabRef.current === 'chat' && AppState.currentState === 'active';
         announceFeed(fresh, meRef.current, viewing);
+        // Team Chat is open in front of the person: the home bubble starts again from here.
+        if (focusedRef.current && AppState.currentState === 'active') markTeamSeen(fresh).catch(() => undefined);
         setChat(prev => mergeNewestFirst(fresh, prev));
+        warm.chat = fresh;
         setOlder(o => o ?? (fresh.length ? r.data.next_before ?? fresh[fresh.length - 1].created_at : null));
         return null;
     }, []);
@@ -121,6 +139,7 @@ export default function TeamScreen() {
         const r = await team.jobs('mine');
         if (gen === session.current && r.ok) {
             setMine(prev => (prev && sameJobs(prev, r.data.jobs) ? prev : r.data.jobs));
+            warm.mine = r.data.jobs;
             // The "Mine" tab shows the same list: no second request for it.
             if (tabRef.current === 'mine') setList(prev => (sameJobs(prev, r.data.jobs) ? prev : r.data.jobs));
             await announceNew(r.data.jobs);
@@ -134,13 +153,17 @@ export default function TeamScreen() {
         if (!peopleLoaded.current) loadPeople();
         // The feed is read on every tab, so a new public post is announced even from "For me".
         const feed = loadChat();
+        if (which === 'chat') feed.then(() => setLoading(false));
         const [feedErr, listErr, , direct] = await Promise.all([
             feed,
             which === 'chat' ? feed : which === 'mine' ? Promise.resolve(null) : loadList(which),
             loadMine(),
             checkDirect()]);
         const err = which === 'chat' ? feedErr : listErr;
-        if (direct) setDirectUnread(direct.unread);
+        if (direct) { setDirectUnread(direct.unread); warm.directUnread = direct.unread; }
+        if (direct && focusedRef.current && AppState.currentState === 'active') {
+            markTeamSeen([], direct.conversations).catch(() => undefined);
+        }
         setError(err);
         setLoading(false);
         setRefreshing(false);
@@ -171,8 +194,21 @@ export default function TeamScreen() {
         return () => { focusedRef.current = false; clearInterval(timer); alerts.remove(); app.remove(); };
     }, [refresh]));
 
+    // Which way the last switch went: a later tab comes in from the right, an earlier one from the left.
+    const [forward, setForward] = useState(true);
+    const [page, setPage] = useState<'team' | 'direct' | 'media'>('team');
+    const slot: Slot = page === 'team' ? tab : page;
+    // One place for every tab tap: Chat, Jobs, Direct and Media all move the same way.
+    const go = (next: Slot) => {
+        if (next === slot) return;
+        setForward(TAB_ORDER.indexOf(next) > TAB_ORDER.indexOf(slot));
+        if (next === 'direct' || next === 'media') { setPage(next); return; }
+        setPage('team');
+        switchTo(next);
+    };
     const switchTo = (t: Tab) => {
         if (t === tab) return;
+        setForward(TAB_ORDER.indexOf(t) > TAB_ORDER.indexOf(tab));
         setTab(t);
         tabRef.current = t;
         if (t !== 'chat') { setList([]); setLoading(true); }
@@ -204,20 +240,6 @@ export default function TeamScreen() {
 
     const open = (id: string) => router.push({ pathname: '/team/[id]', params: { id } });
 
-    /** Hold my own post: delete it for everyone (it stays as "Message deleted"). */
-    const askDelete = (job: Job) => Alert.alert('Delete message?',
-        'It is deleted for everyone and the job is cancelled. Replies stay.', [
-        { text: 'Cancel', style: 'cancel' },
-        {
-            text: 'Delete', style: 'destructive', onPress: async () => {
-                const r = await team.deletePost(job.id);
-                if (!r.ok) { Alert.alert('Not deleted', r.error); return; }
-                setChat(prev => mergeNewestFirst([r.data.job], prev));
-                loadMine();
-            },
-        },
-    ]);
-
     const items = useMemo(() => chatItems(chat), [chat]);
 
     // Messages chosen for sharing: hold one to start, tap to add or remove, then Share.
@@ -226,8 +248,12 @@ export default function TeamScreen() {
     // A file shared into the app from another app: offered in the box, asking what it is first.
     const [incomingFile, setIncomingFile] = useState<PickedFile | null>(null);
     useFocusEffect(() => {
-        const shared = takeSharedFile();
-        if (shared) setIncomingFile(shared);
+        const take = () => {
+            const shared = takeSharedFile('team');
+            if (shared) setIncomingFile(shared);
+        };
+        take();
+        return onSharedFile(take);
     });
     const toggle = (id: string) => setChosen(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
     // Delete: offered when every chosen message is my own and still there. Each one is
@@ -277,20 +303,20 @@ export default function TeamScreen() {
                 title="Team Chat"
                 subtitle={people ? `${people.people.length} people · ${waiting ? `${waiting} waiting for you` : 'nothing waiting for you'}` : 'Office team'}
                 align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
-                rightIcon="folder-open-outline"
-                onRightPress={() => router.push('/team/documents')}
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))}
             >
                 <View style={[styles.tabs, { backgroundColor: colors.ink2 }]}>
-                    {TABS.map(t => {
-                        const active = t.tab === tab;
-                        const count = t.tab === 'mine' && waiting ? waiting : null;
+                    {/* For me, Open and Sent are grouped under Jobs, to leave the tabs some room. */}
+                    {([['chat', 'Chat', 'chatbubbles'], ['mine', 'Jobs', 'briefcase']] as const).map(([to, label, icon]) => {
+                        const active = page === 'team' && (to === 'chat' ? tab === 'chat' : tab !== 'chat');
+                        const count = to === 'mine' && waiting ? waiting : null;
                         return (
-                            <TouchableOpacity key={t.tab} onPress={() => switchTo(t.tab)} activeOpacity={0.8}
+                            <TouchableOpacity key={to} onPress={() => go(to)} activeOpacity={0.8}
                                 style={[styles.tab, active && { backgroundColor: '#FFF' }]}>
-                                <Text style={[styles.tabText, { color: active ? '#1F2421' : colors.onInk, fontSize: ms(12.5) }]}>{t.label}</Text>
+                                <Ionicons name={active ? icon : `${icon}-outline`} size={17} color={active ? colors.primary : colors.onInk} />
+                                <Text style={[styles.tabText, { color: active ? '#1F2421' : colors.onInk, fontSize: ms(10.5) }]} numberOfLines={1}>{label}</Text>
                                 {count !== null && (
-                                    <View style={[styles.count, { backgroundColor: colors.primary }]}>
+                                    <View style={[styles.count, styles.tabCount, { backgroundColor: colors.primary }]}>
                                         <Text style={[styles.countText, { color: '#FFF' }]}>{count}</Text>
                                     </View>
                                 )}
@@ -298,96 +324,133 @@ export default function TeamScreen() {
                         );
                     })}
                     {/* Private messages are their own screen: this tab opens it. */}
-                    <TouchableOpacity onPress={() => router.push('/team/direct')} activeOpacity={0.8} style={styles.tab}>
-                        <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(12.5) }]}>Direct</Text>
+                    <TouchableOpacity onPress={() => go('direct')} activeOpacity={0.8}
+                        style={[styles.tab, page === 'direct' && { backgroundColor: '#FFF' }]}>
+                        <Ionicons name={page === 'direct' ? 'paper-plane' : 'paper-plane-outline'} size={17}
+                            color={page === 'direct' ? colors.primary : colors.onInk} />
+                        <Text style={[styles.tabText, { color: page === 'direct' ? '#1F2421' : colors.onInk, fontSize: ms(10.5) }]} numberOfLines={1}>Direct</Text>
                         {directUnread > 0 && (
-                            <View style={[styles.count, { backgroundColor: colors.primary }]}>
+                            <View style={[styles.count, styles.tabCount, { backgroundColor: colors.primary }]}>
                                 <Text style={[styles.countText, { color: '#FFF' }]}>{directUnread > 99 ? '99+' : directUnread}</Text>
                             </View>
                         )}
                     </TouchableOpacity>
-                </View>
-            </ScreenHeader>
-
-            {error ? (
-                <View style={[styles.notice, { backgroundColor: colors.surface, borderColor: colors.danger }]}>
-                    <Ionicons name="alert-circle-outline" size={22} color={colors.danger} />
-                    <Text style={[styles.noticeText, { color: colors.text }]}>{error}</Text>
-                    <TouchableOpacity onPress={() => { setLoading(true); refresh(); }}>
-                        <Text style={{ color: colors.primary, fontWeight: '800' }}>Retry</Text>
+                    {/* The photos and documents shared in the chat: also their own screen. */}
+                    <TouchableOpacity onPress={() => go('media')} activeOpacity={0.8}
+                        style={[styles.tab, page === 'media' && { backgroundColor: '#FFF' }]}>
+                        <Ionicons name={page === 'media' ? 'images' : 'images-outline'} size={17}
+                            color={page === 'media' ? colors.primary : colors.onInk} />
+                        <Text style={[styles.tabText, { color: page === 'media' ? '#1F2421' : colors.onInk, fontSize: ms(10.5) }]} numberOfLines={1}>Media</Text>
                     </TouchableOpacity>
                 </View>
-            ) : tab === 'chat' ? (
-                <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                    keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
-                    {chosen.length > 0 && (
-                        <SelectionBar count={chosen.length} colors={colors} onShare={shareChosen} onClear={() => setChosen([])}
-                            onDelete={canDeleteChosen ? deleteChosen : undefined} />
-                    )}
-                    {waiting > 0 && chosen.length === 0 && (
-                        <TouchableOpacity onPress={() => switchTo('mine')} activeOpacity={0.85}
-                            style={[styles.banner, { backgroundColor: colors.primarySoft, borderColor: `${colors.primary}40` }]}>
-                            <Ionicons name="flag" size={16} color={colors.primary} />
-                            <Text style={[styles.bannerText, { color: colors.primaryVariant }]} numberOfLines={1}>
-                                {waiting === 1 ? '1 job is waiting for you' : `${waiting} jobs are waiting for you`} · oldest {age(oldest)}
-                            </Text>
-                            <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+                {page === 'team' && tab !== 'chat' && (
+                    <View style={styles.subTabs}>
+                        {TABS.filter(t => t.tab !== 'chat').map(t => {
+                            const active = t.tab === tab;
+                            return (
+                                <TouchableOpacity key={t.tab} onPress={() => go(t.tab)} activeOpacity={0.8} hitSlop={6}
+                                    style={[styles.subTab, { borderColor: active ? '#FFF' : colors.ink2 },
+                                        active && { backgroundColor: colors.ink2 }]}>
+                                    <Text style={[styles.tabText, { color: colors.onInk, fontSize: ms(12) }]}>{t.label}</Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                )}
+            </ScreenHeader>
+
+            <Animated.View key={slot} style={{ flex: 1 }}
+                entering={(forward ? SlideInRight : SlideInLeft).duration(220).reduceMotion(ReduceMotion.System)}
+                exiting={(forward ? SlideOutLeft : SlideOutRight).duration(180).reduceMotion(ReduceMotion.System)}>
+                {page === 'direct' ? <DirectPane embedded /> : page === 'media' ? <MediaPane embedded /> : error ? (
+                    <View style={[styles.notice, { backgroundColor: colors.surface, borderColor: colors.danger }]}>
+                        <Ionicons name="alert-circle-outline" size={22} color={colors.danger} />
+                        <Text style={[styles.noticeText, { color: colors.text }]}>{error}</Text>
+                        <TouchableOpacity onPress={() => { setLoading(true); refresh(); }}>
+                            <Text style={{ color: colors.primary, fontWeight: '800' }}>Retry</Text>
                         </TouchableOpacity>
-                    )}
-                    {loading ? (
-                        <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
-                    ) : items.length === 0 ? (
-                        <EmptyChat colors={colors} />
-                    ) : (
-                        <FlatList
-                            ref={chatRef}
-                            inverted
-                            data={items}
-                            keyExtractor={i => (i.type === 'job' ? i.job.id : i.key)}
-                            renderItem={({ item }) => item.type === 'day'
-                                ? <DayDivider label={item.label} colors={colors} />
-                                : <SwipeToReply enabled={!item.job.deleted && !chosen.length}
-                                    onReply={() => setQuote({ name: item.job.author.name, text: item.job.body })}>
-                                    <JobBubble job={item.job} mine={item.job.author.id === me} showAuthor={item.showAuthor}
-                                        meId={me} theme={theme} colors={colors}
-                                        selected={chosen.includes(item.job.id)}
-                                        onPress={() => (chosen.length && !item.job.deleted ? toggle(item.job.id) : open(item.job.id))}
-                                        onDelete={chosen.length ? undefined : () => askDelete(item.job)}
-                                        onLongPress={item.job.deleted ? undefined : () => toggle(item.job.id)} />
-                                </SwipeToReply>}
-                            extraData={chosen}
-                            contentContainerStyle={{ paddingVertical: 10 }}
-                            onEndReached={loadOlderPosts}
-                            onEndReachedThreshold={0.4}
-                            ListFooterComponent={loadingOlder ? <ActivityIndicator style={{ margin: 16 }} color={colors.primary} /> : undefined}
-                            keyboardShouldPersistTaps="handled"
+                    </View>
+                ) : tab === 'chat' ? (
+                    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: CHAT_BG[theme] }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
+                        {chosen.length > 0 && (
+                            <SelectionBar count={chosen.length} colors={colors} onShare={shareChosen} onClear={() => setChosen([])}
+                                onDelete={canDeleteChosen ? deleteChosen : undefined} />
+                        )}
+                        {waiting > 0 && chosen.length === 0 && (
+                            <TouchableOpacity onPress={() => switchTo('mine')} activeOpacity={0.85}
+                                style={[styles.banner, { backgroundColor: colors.primarySoft, borderColor: `${colors.primary}40` }]}>
+                                <Ionicons name="flag" size={16} color={colors.primary} />
+                                <Text style={[styles.bannerText, { color: colors.primaryVariant }]} numberOfLines={1}>
+                                    {waiting === 1 ? '1 job is waiting for you' : `${waiting} jobs are waiting for you`} · oldest {age(oldest)}
+                                </Text>
+                                <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+                            </TouchableOpacity>
+                        )}
+                        {loading ? (
+                            <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
+                        ) : items.length === 0 ? (
+                            <EmptyChat colors={colors} />
+                        ) : (
+                            <JumpToBottom colors={colors} onPress={() => chatRef.current?.scrollToOffset({ offset: 0, animated: true })}>
+                                {onScroll => (
+                                    <FlatList
+                                        ref={chatRef}
+                                        initialNumToRender={12}
+                                        maxToRenderPerBatch={8}
+                                        windowSize={7}
+                                        removeClippedSubviews={Platform.OS === 'android'}
+                                        onScroll={onScroll}
+                                        scrollEventThrottle={32}
+                                        inverted
+                                        data={items}
+                                        keyExtractor={i => (i.type === 'job' ? i.job.id : i.key)}
+                                        renderItem={({ item }) => item.type === 'day'
+                                            ? <DayDivider label={item.label} colors={colors} />
+                                            : <SwipeToReply enabled={!item.job.deleted && !chosen.length}
+                                                onReply={() => setQuote({ name: item.job.author.name, text: item.job.body })}>
+                                                <JobBubble job={item.job} mine={item.job.author.id === me} showAuthor={item.showAuthor}
+                                                    meId={me} theme={theme} colors={colors}
+                                                    selected={chosen.includes(item.job.id)}
+                                                    onPress={() => (chosen.length && !item.job.deleted ? toggle(item.job.id) : open(item.job.id))}
+                                                    onLongPress={item.job.deleted ? undefined : () => toggle(item.job.id)} />
+                                            </SwipeToReply>}
+                                        extraData={chosen}
+                                        contentContainerStyle={{ paddingVertical: 10 }}
+                                        onEndReached={loadOlderPosts}
+                                        onEndReachedThreshold={0.4}
+                                        ListFooterComponent={loadingOlder ? <ActivityIndicator style={{ margin: 16 }} color={colors.primary} /> : undefined}
+                                        keyboardShouldPersistTaps="handled"
+                                    />
+                                )}
+                            </JumpToBottom>
+                        )}
+                        <Composer
+                            onSend={post}
+                            quote={quote}
+                            onClearQuote={() => setQuote(null)}
+                            incomingFile={incomingFile}
+                            onIncomingTaken={() => setIncomingFile(null)}
+                            startWith={startWith}
+                            onStarted={() => router.setParams({ lr: undefined, lrNumber: undefined } as any)}
+                            placeholder="Name, then what's needed…"
+                            chips={chips}
+                            chipsTitle="To:"
                         />
-                    )}
-                    <Composer
-                        onSend={post}
-                        quote={quote}
-                        onClearQuote={() => setQuote(null)}
-                        incomingFile={incomingFile}
-                        onIncomingTaken={() => setIncomingFile(null)}
-                        startWith={startWith}
-                        onStarted={() => router.setParams({ lr: undefined, lrNumber: undefined } as any)}
-                        placeholder="Name, then what's needed…"
-                        chips={chips}
-                        chipsTitle="To:"
+                    </KeyboardAvoidingView>
+                ) : (
+                    <FlatList
+                        data={list}
+                        keyExtractor={j => j.id}
+                        renderItem={({ item }) => <JobRow job={item} meId={me} colors={colors} onPress={() => open(item.id)} />}
+                        contentContainerStyle={{ paddingVertical: 10, flexGrow: 1 }}
+                        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); refresh(); }} />}
+                        ListEmptyComponent={loading
+                            ? <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
+                            : <EmptyList tab={tab} colors={colors} onChat={() => switchTo('chat')} />}
                     />
-                </KeyboardAvoidingView>
-            ) : (
-                <FlatList
-                    data={list}
-                    keyExtractor={j => j.id}
-                    renderItem={({ item }) => <JobRow job={item} meId={me} colors={colors} onPress={() => open(item.id)} />}
-                    contentContainerStyle={{ paddingVertical: 10, flexGrow: 1 }}
-                    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); refresh(); }} />}
-                    ListEmptyComponent={loading
-                        ? <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
-                        : <EmptyList tab={tab} colors={colors} onChat={() => switchTo('chat')} />}
-                />
-            )}
+                )}
+            </Animated.View>
         </View>
     );
 }
@@ -509,13 +572,16 @@ function parseSeen(raw: string | null): { sid: string | null; ids: string[] } | 
 
 const styles = StyleSheet.create({
     container: { flex: 1 },
-    tabs: { flexDirection: 'row', borderRadius: 14, padding: 4, marginTop: 4, gap: 4 },
+    tabs: { flexDirection: 'row', borderRadius: 12, padding: 3, marginTop: 2, gap: 3 },
     tab: {
-        flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
-        paddingVertical: 8, borderRadius: 10,
+        flex: 1, alignItems: 'center', justifyContent: 'center', gap: 1,
+        paddingVertical: 4, borderRadius: 10,
     },
+    subTabs: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: 8 },
+    subTab: { paddingHorizontal: 16, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
     tabText: { fontWeight: '700' },
     count: { minWidth: 18, height: 17, borderRadius: 9, paddingHorizontal: 5, justifyContent: 'center', alignItems: 'center' },
+    tabCount: { position: 'absolute', top: 1, left: '55%' },
     countText: { fontSize: 10, fontWeight: '800' },
     banner: {
         flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, marginTop: 10,

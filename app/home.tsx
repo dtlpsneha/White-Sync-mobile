@@ -1,11 +1,11 @@
 import { apiUrl } from '@/constants/config';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiPost } from '../utils/api';
 
@@ -15,7 +15,9 @@ import { enterItem } from '@/constants/motion';
 import { Colors, Gradients } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { sessionCache } from '@/utils/sessionCache';
+import { usePendingAlerts } from '@/hooks/usePendingAlerts';
+import { readData, saveData, savedLabel } from '@/utils/savedData';
+import { sessionCache, type HomeSnapshot } from '@/utils/sessionCache';
 import { signOut, toLogin } from '@/utils/signOut';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -53,6 +55,7 @@ export default function HomeScreen() {
     const colors = Colors[theme];
     const { s, vs, ms, width } = useResponsive();
     const insets = useSafeAreaInsets();
+    const { pending, clear } = usePendingAlerts();
     const styles = getStyles(theme, { s, vs, ms, width });
 
     const hour = new Date().getHours();
@@ -80,6 +83,14 @@ export default function HomeScreen() {
     const [hasSession, setHasSession] = useState(false);
 
     useEffect(() => { loadData(); }, []);
+
+    // Home stays open underneath the modules, so bring the figures up to date on return.
+    const seenOnce = useRef(false);
+    useFocusEffect(useCallback(() => {
+        if (!seenOnce.current) { seenOnce.current = true; return; }
+        fetchStats();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []));
 
     // Poll only while the app is actually in the foreground. Previously this
     // kept firing two requests every 30s even when backgrounded.
@@ -120,8 +131,9 @@ export default function HomeScreen() {
         setHasSession(sessionActive);
         if (!sessionActive) return;
         await loadUserData();
+        await showSavedStats();
         // Everything above is read from the phone, so the screen can show now.
-        // Figures from ERPNext fill in when they arrive (or update the cached ones).
+        // Figures from ERPNext fill in when they arrive (or update the saved ones).
         setLoading(false);
         await fetchStats();
     };
@@ -157,6 +169,28 @@ export default function HomeScreen() {
                 isManager: isManagerStr === 'true',
             };
         } catch (error) { }
+    };
+
+    /** On a cold start, the figures from last time, dated, until ERPNext answers. */
+    const showSavedStats = async () => {
+        if (sessionCache.home?.statsLoaded) return;
+        const found = await readData<Pick<HomeSnapshot, 'statsMap' | 'summaryStats'>>('home');
+        if (!found) return;
+        const saved = found.data;
+        const label = savedLabel(found.savedAt);
+        setStatsMap(saved.statsMap);
+        setSummaryStats(saved.summaryStats);
+        setLastUpdated(label);
+        setStatsReady(true);
+        if (sessionCache.home) {
+            sessionCache.home = {
+                ...sessionCache.home,
+                statsLoaded: true,
+                statsMap: saved.statsMap,
+                summaryStats: saved.summaryStats,
+                lastUpdated: label,
+            };
+        }
     };
 
     const fetchStats = async () => {
@@ -236,6 +270,7 @@ export default function HomeScreen() {
                     summaryStats: nextSummary,
                     lastUpdated: stamp,
                 };
+                await saveData('home', { statsMap: newStatsMap, summaryStats: nextSummary });
             }
         } catch (error) {
             console.error('[Home] Fetch stats error:', error);
@@ -269,6 +304,19 @@ export default function HomeScreen() {
         if (Date.now() < settleUntil.current) scrollRef.current?.scrollTo({ y: 0, animated: false });
     };
 
+    // As the page scrolls, the header's contents drift up more slowly than the page and
+    // fade. Runs on the UI thread, so it stays smooth while figures are loading.
+    const scrollY = useSharedValue(0);
+    const onScroll = useAnimatedScrollHandler(e => { scrollY.value = e.contentOffset.y; });
+    const still = useReducedMotion();
+    const heroMotion = useAnimatedStyle(() => {
+        if (still) return {};
+        return {
+            opacity: interpolate(scrollY.value, [0, 160], [1, 0.15], Extrapolation.CLAMP),
+            transform: [{ translateY: interpolate(scrollY.value, [0, 200], [0, 70], Extrapolation.CLAMP) }],
+        };
+    });
+
     if (loading && !refreshing) {
         return <View style={styles.loadingContainer}><ActivityIndicator size="large" color={colors.text} /></View>;
     }
@@ -280,8 +328,10 @@ export default function HomeScreen() {
                 colors={[colors.background, colors.background]}
                 style={styles.bgTint}
             />
-            <ScrollView
+            <Animated.ScrollView
                 ref={scrollRef}
+                onScroll={onScroll}
+                scrollEventThrottle={16}
                 onContentSizeChange={pinToTopWhileSettling}
                 style={styles.scrollContent}
                 contentContainerStyle={{ paddingBottom: 60 + insets.bottom }}
@@ -303,21 +353,23 @@ export default function HomeScreen() {
                                 <View style={[styles.heroCircle, { width: ms(170), height: ms(170), right: -ms(40), top: -ms(50) }]} />
                                 <View style={[styles.heroCircle, { width: ms(110), height: ms(110), right: ms(60), bottom: -ms(50), opacity: 0.6 }]} />
                             </View>
-                            <View style={styles.heroTop}>
-                                <View style={styles.heroBrand}>
-                                    <Image source={require('../assets/images/logo.png')} style={{ width: ms(28), height: ms(28), borderRadius: ms(8), marginRight: s(8), backgroundColor: '#FFF' }} resizeMode="contain" />
-                                    <Text style={styles.heroBrandText}>White Sync</Text>
+                            <Animated.View style={heroMotion}>
+                                <View style={styles.heroTop}>
+                                    <View style={styles.heroBrand}>
+                                        <Image source={require('../assets/images/logo.png')} style={{ width: ms(28), height: ms(28), borderRadius: ms(8), marginRight: s(8), backgroundColor: '#FFF' }} resizeMode="contain" />
+                                        <Text style={styles.heroBrandText}>White Sync</Text>
+                                    </View>
+                                    <TouchableOpacity onPress={() => router.push('/profile' as any)} activeOpacity={0.8} style={styles.heroAvatar}>
+                                        <Text style={styles.heroAvatarText}>{userName ? userName[0].toUpperCase() : 'U'}</Text>
+                                    </TouchableOpacity>
                                 </View>
-                                <TouchableOpacity onPress={() => router.push('/profile' as any)} activeOpacity={0.8} style={styles.heroAvatar}>
-                                    <Text style={styles.heroAvatarText}>{userName ? userName[0].toUpperCase() : 'U'}</Text>
-                                </TouchableOpacity>
-                            </View>
-                            <Text style={styles.heroWelcome}>{greeting},</Text>
-                            <Text style={styles.heroName} numberOfLines={1}>{userName || 'User'}</Text>
-                            <View style={styles.heroUpdated}>
-                                <View style={styles.liveDot} />
-                                <Text style={styles.heroUpdatedText}>Updated {lastUpdated}</Text>
-                            </View>
+                                <Text style={styles.heroWelcome}>{greeting},</Text>
+                                <Text style={styles.heroName} numberOfLines={1}>{userName || 'User'}</Text>
+                                <View style={styles.heroUpdated}>
+                                    <View style={styles.liveDot} />
+                                    <Text style={styles.heroUpdatedText}>Updated {lastUpdated}</Text>
+                                </View>
+                            </Animated.View>
                         </LinearGradient>
 
                         <View style={styles.aiSearchWrap}>
@@ -354,31 +406,49 @@ export default function HomeScreen() {
                 <SectionHeader title="Quick Navigation" subtitle="Tap a section to open it" accentBar />
                 <View style={styles.navSection}>
                     {([
-                        { label: 'TEAM CHAT', sub: 'Jobs & messages with the office', icon: 'chatbubbles', from: '#F07A55', to: '#E4572E', route: '/team', mode: 'push' as const },
-                        { label: 'INCENTIVE EARNINGS', sub: 'Keep your incentive safe on unpaid bills', icon: 'hourglass', from: '#E0805F', to: '#CF9A3A', route: '/credit-control/incentive-risk', mode: 'push' as const },
-                        { label: 'CUSTOMER VISIT PLANNED', sub: 'Field visit records', icon: 'calendar', from: '#A97BCB', to: '#8E5BB5', route: '/maintenance', mode: 'replace' as const },
-                        { label: 'QUOTATION / PROFORMA REQUEST', sub: 'Brand, customer, item & quantity', icon: 'create', from: '#F2B134', to: '#D99A14', route: '/quotation-request', mode: 'push' as const },
-                        { label: 'QUOTATION CREATED', sub: 'Create & track quotations', icon: 'document-text', from: '#F2B134', to: '#D99A14', route: '/quotations', mode: 'replace' as const },
-                        { label: 'CUSTOMER PURCHASE ORDER', sub: 'Orders from customers', icon: 'cart', from: '#3F8F6B', to: '#2F5D50', route: '/sales-orders', mode: 'replace' as const },
-                        { label: 'MY ORDERS', sub: 'Order → invoice → dispatch, with LRs', icon: 'git-network', from: '#F07A55', to: '#E4572E', route: '/my-orders', mode: 'push' as const },
-                        { label: 'DISPATCH', sub: 'Scan items and send goods against an invoice', icon: 'cube', from: '#3F8F6B', to: '#2F5D50', route: '/dispatch', mode: 'push' as const },
-                        { label: 'SALES INVOICE HISTORY (DETAILED)', sub: 'Line-item invoice detail', icon: 'receipt', from: '#5B95C6', to: '#3E7CB1', route: '/daily-sales-report/invoice-history', mode: 'push' as const },
-                        { label: 'SERVICE INVOICES', sub: 'LC service invoices', icon: 'construct', from: '#A97BCB', to: '#8E5BB5', route: '/daily-sales-report/invoice-history?service=1', mode: 'push' as const },
-                        { label: 'DAILY SALES INVOICE (CUMULATIVE)', sub: 'Brand-wise daily totals', icon: 'bar-chart', from: '#F07A55', to: '#E4572E', route: '/daily-sales-report', mode: 'push' as const },
-                        { label: 'HABASIT CALCULATOR', sub: 'Belt price estimate', icon: 'calculator', from: '#3F8F6B', to: '#2F5D50', route: '/price-calculator', mode: 'push' as const },
+                        { label: 'TEAM CHAT', sub: 'Jobs & messages with the office', icon: 'chatbubbles', from: '#F07A55', to: '#E4572E', route: '/team' },
+                        { label: 'INCENTIVE EARNINGS', sub: 'Keep your incentive safe on unpaid bills', icon: 'hourglass', from: '#E0805F', to: '#CF9A3A', route: '/credit-control/incentive-risk' },
+                        { label: 'CUSTOMER VISIT PLANNED', sub: 'Field visit records', icon: 'calendar', from: '#A97BCB', to: '#8E5BB5', route: '/maintenance' },
+                        { label: 'QUOTATION / PROFORMA REQUEST', sub: 'Brand, customer, item & quantity', icon: 'create', from: '#F2B134', to: '#D99A14', route: '/quotation-request' },
+                        { label: 'QUOTATION CREATED', sub: 'Create & track quotations', icon: 'document-text', from: '#F2B134', to: '#D99A14', route: '/quotations' },
+                        { label: 'CUSTOMER PURCHASE ORDER', sub: 'Orders from customers', icon: 'cart', from: '#3F8F6B', to: '#2F5D50', route: '/sales-orders' },
+                        { label: 'MY ORDERS', sub: 'Order → invoice → dispatch, with LRs', icon: 'git-network', from: '#F07A55', to: '#E4572E', route: '/my-orders' },
+                        { label: 'DISPATCH', sub: 'Scan items and send goods against an invoice', icon: 'cube', from: '#3F8F6B', to: '#2F5D50', route: '/dispatch' },
+                        { label: 'SALES INVOICE HISTORY (DETAILED)', sub: 'Line-item invoice detail', icon: 'receipt', from: '#5B95C6', to: '#3E7CB1', route: '/daily-sales-report/invoice-history' },
+                        { label: 'SERVICE INVOICES', sub: 'LC service invoices', icon: 'construct', from: '#A97BCB', to: '#8E5BB5', route: '/daily-sales-report/invoice-history?service=1' },
+                        { label: 'DAILY SALES INVOICE (CUMULATIVE)', sub: 'Brand-wise daily totals', icon: 'bar-chart', from: '#F07A55', to: '#E4572E', route: '/daily-sales-report' },
+                        { label: 'HABASIT CALCULATOR', sub: 'Belt price estimate', icon: 'calculator', from: '#3F8F6B', to: '#2F5D50', route: '/price-calculator' },
                     ]).map((item, i) => (
                         <Animated.View key={item.label} entering={firstVisit ? enterItem(4 + i) : undefined}>
                             <Tappable
                                 style={[styles.navRowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                                onPress={() => item.mode === 'push' ? router.push(item.route as any) : router.replace(item.route as any)}
+                                onPress={() => {
+                                    clear(item.route);
+                                    router.push(item.route as any);
+                                }}
                             >
                                 <View style={[styles.navRowAccent, { backgroundColor: item.to }]} />
-                                <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
-                                    <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
-                                </LinearGradient>
+                                <View>
+                                    <LinearGradient colors={[item.from, item.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.navRowIcon}>
+                                        <Ionicons name={item.icon as any} size={ms(24)} color="#FFF" />
+                                    </LinearGradient>
+                                    {!!pending[item.route] && (
+                                        <View style={[styles.bubble, { borderColor: colors.surface }]}
+                                            accessibilityLabel={`${pending[item.route].count} new notifications`}>
+                                            <Text style={styles.bubbleText}>
+                                                {pending[item.route].count > 99 ? '99+' : pending[item.route].count}
+                                            </Text>
+                                        </View>
+                                    )}
+                                </View>
                                 <View style={{ flex: 1 }}>
                                     <Text style={[styles.navRowTitle, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
-                                    <Text style={[styles.navRowSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.sub}</Text>
+                                    <Text numberOfLines={1}
+                                        style={[styles.navRowSub, pending[item.route]
+                                            ? { color: colors.text, fontWeight: '700' }
+                                            : { color: colors.textSecondary }]}>
+                                        {pending[item.route]?.latest || item.sub}
+                                    </Text>
                                 </View>
                                 <View style={[styles.navRowChevron, { backgroundColor: colors.surfaceSecondary }]}>
                                     <Ionicons name="chevron-forward" size={16} color={item.to} />
@@ -446,7 +516,7 @@ export default function HomeScreen() {
 
             </>
                 )}
-        </ScrollView>
+        </Animated.ScrollView>
             { !permissionDenied && <AiBubble /> }
         </SafeAreaView >
     );
@@ -527,6 +597,11 @@ function getStyles(theme: 'light' | 'dark', { s, vs, ms }: any) {
         },
         navRowTitle: { fontSize: ms(13), fontWeight: '800', letterSpacing: 0.3 },
         navRowSub: { fontSize: ms(11), fontWeight: '500', marginTop: 2 },
+        bubble: {
+            position: 'absolute', top: -6, right: -6, minWidth: ms(20), height: ms(20), borderRadius: ms(10),
+            paddingHorizontal: 4, borderWidth: 2, backgroundColor: '#E5322D', justifyContent: 'center', alignItems: 'center',
+        },
+        bubbleText: { color: '#FFF', fontSize: ms(10), fontWeight: '800' },
         navRowChevron: { width: ms(30), height: ms(30), borderRadius: ms(10), justifyContent: 'center', alignItems: 'center' },
         statGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: s(16), paddingBottom: s(20), gap: s(10) },
         statCell: { width: '48.4%' },

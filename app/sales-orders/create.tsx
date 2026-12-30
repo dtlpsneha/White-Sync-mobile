@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 import * as ImagePicker from 'expo-image-picker';
@@ -18,6 +18,7 @@ import { getOrderFiles, type OrderFile } from '@/services/orderFiles';
 import { readAttachment } from '@/services/attachmentsApi';
 import { team } from '@/services/teamApi';
 import { takePhoto } from '@/components/team/Attach';
+import { onSharedFile, takeSharedFile } from '@/services/shareInbox';
 
 type Attachment = { uri: string; name: string; type: string };
 type Line = { key: number; item: RequestItem | null; query: string; results: RequestItem[]; qty: string };
@@ -163,6 +164,20 @@ export default function CreateSalesOrderScreen() {
             addFiles(result.assets.map(a => ({ uri: a.uri, name: a.name, type: a.mimeType || 'application/pdf' })));
         }
     };
+
+    // A file shared from another app as a Customer PO: attached to a new order, never to one being edited.
+    useFocusEffect(useCallback(() => {
+        if (edit_id) return;
+        const take = () => {
+            const s = takeSharedFile('po');
+            if (!s) return;
+            const name = s.name || s.uri.split('/').pop() || 'po';
+            const type = s.mimeType || (name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+            setAttachments(prev => (prev.some(a => a.name === name) ? prev : [...prev, { uri: s.uri, name, type }]));
+        };
+        take();
+        return onSharedFile(take);
+    }, [edit_id]));
 
     const removeAttachment = (index: number) => {
         setAttachments(prev => prev.filter((_, i) => i !== index));

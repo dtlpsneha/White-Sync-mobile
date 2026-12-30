@@ -28,17 +28,21 @@ export function announceFeed(jobs: Job[], meId: string | undefined, viewing: boo
     const before = known;
     known = new Set(jobs.map(j => j.id));
     if (!before || !meId || viewing) return; // first look, unknown me, or on screen: learn only
-    // WhatsApp style: one "Team Chat" group, each post as "Name: text", so the tray stacks them.
-    for (const j of jobs) {
-        if (before.has(j.id) || j.deleted || j.author.id === meId) continue;
+    // One alert per author in the "Team Chat" group: newer posts replace that person's earlier alert.
+    const fresh = jobs.filter(j => !before.has(j.id) && !j.deleted && j.author.id !== meId); // newest first
+    for (const authorId of new Set(fresh.map(j => j.author.id))) {
+        const theirs = fresh.filter(j => j.author.id === authorId);
+        const j = theirs[0];
         const text = j.body?.trim() || j.kind_label || 'New post';
         const shown = text.length > SNIPPET ? `${text.slice(0, SNIPPET)}…` : text;
+        const count = theirs.length > 1 ? `${theirs.length} new posts · ` : '';
         notificationService.postLocalNotification(
             'Team Chat',
-            `${displayName(j.author.name)}: ${shown}`,
+            `${displayName(j.author.name)}: ${count}${shown}`,
             { teamJobId: j.id },
             'default',
             TEAM_THREAD,
+            `team-${authorId}`,
         ).catch(() => undefined);
     }
 }

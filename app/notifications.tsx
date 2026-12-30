@@ -34,7 +34,7 @@ export default function NotificationsScreen() {
                 title="Notifications"
                 subtitle={notifications.length ? `${unread} new · ${notifications.length} in all` : 'Nothing new'}
                 align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))}
                 rightIcon={notifications.length ? 'trash-outline' : undefined}
                 onRightPress={notifications.length ? confirmClear : undefined}
             />

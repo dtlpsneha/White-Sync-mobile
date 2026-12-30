@@ -271,7 +271,7 @@ export default function TotalOutstandingScreen() {
                 title={title}
                 subtitle={data ? `${who} · as of ${dmy(data.asOf)}` : 'Salesperson wise'}
                 align="left"
-                onBack={() => { if (!goBack()) { if (router.canGoBack()) router.back(); else router.replace('/home'); } }}
+                onBack={() => { if (!goBack()) { if (router.canGoBack()) router.back(); else router.dismissTo('/home'); } }}
             >
                 <BandStats items={[
                     { label: 'Outstanding', value: data ? money(total) : '—', flex: 1.4 },

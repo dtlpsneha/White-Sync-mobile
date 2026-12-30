@@ -16,10 +16,10 @@ import { displayName, docTint, kindTint, personColor, SMARTOPS_GREEN, timeOnly }
 import { itemsOf } from './lrItems';
 import { readLine, TeamImage } from './TeamImage';
 import { VoiceNote } from './VoiceNote';
+import { MINE_BG, QuotedBlock, splitQuote, THEIRS_BG } from './ReplyQuote';
 
 type ThemeColors = typeof Colors.light;
 
-const MINE_BG = { light: '#F7E3D6', dark: '#4A2C20' };
 const SMARTOPS_BG = { light: '#E3F0EA', dark: '#173A2E' };
 const SMARTOPS_EDGE = { light: '#BFD9CC', dark: '#2F5D50' };
 
@@ -39,7 +39,7 @@ function Shell({ mine, showAuthor, authorName, theme, colors, children, onPress,
     const body = (
         <View style={[styles.bubble, {
             maxWidth,
-            backgroundColor: mine ? MINE_BG[theme] : smartops ? SMARTOPS_BG[theme] : colors.surface,
+            backgroundColor: mine ? MINE_BG[theme] : smartops ? SMARTOPS_BG[theme] : THEIRS_BG[theme],
             borderColor: selected ? colors.primary : highlight ?? (mine ? 'transparent' : smartops ? SMARTOPS_EDGE[theme] : 'transparent'),
             borderWidth: selected ? 2.5 : highlight ? 1.5 : smartops ? 1 : 0,
         }, mine ? styles.mine : styles.theirs, showAuthor && (mine ? styles.mineFirst : styles.theirsFirst)]}>
@@ -64,24 +64,31 @@ function Shell({ mine, showAuthor, authorName, theme, colors, children, onPress,
     );
 }
 
-function Meta({ time, colors, status, onDelete }: {
+function Meta({ time, colors, status }: {
     time: string; colors: ThemeColors; status?: 'open' | 'done' | 'cancelled';
-    /** My own message: a trash button beside the time (asks before deleting). */
-    onDelete?: () => void;
 }) {
     return (
         <View style={styles.meta}>
-            {onDelete && (
-                <TouchableOpacity onPress={onDelete} hitSlop={10} accessibilityLabel="Delete message"
-                    style={[styles.trash, { backgroundColor: `${colors.danger}22` }]}>
-                    <Ionicons name="trash" size={19} color={colors.danger} />
-                </TouchableOpacity>
-            )}
             <Text style={[styles.time, { color: colors.textSecondary }]}>{timeOnly(time)}</Text>
             {status === 'open' && <Ionicons name="time-outline" size={14} color={colors.warning} />}
             {status === 'done' && <Ionicons name="checkmark-done" size={16} color={colors.success} />}
             {status === 'cancelled' && <Ionicons name="close-circle-outline" size={14} color={colors.textSecondary} />}
         </View>
+    );
+}
+
+/** A message's words; a reply's quote sits above them in its own block. */
+function Words({ text, theme, colors, faded }: { text: string; theme: 'light' | 'dark'; colors: ThemeColors; faded?: boolean }) {
+    const reply = splitQuote(text);
+    return (
+        <>
+            {reply && (
+                <QuotedBlock who={reply.who === 'You' ? reply.who : displayName(reply.who)} quoted={reply.quoted}
+                    theme={theme} accent={colors.success} muted={colors.textSecondary} />
+            )}
+            <ExpandableText text={reply ? reply.body : text} accent={colors.primary}
+                style={[styles.body, { color: colors.text, opacity: faded ? 0.55 : 1 }]} />
+        </>
     );
 }
 
@@ -135,9 +142,9 @@ export function JobTag({ job, colors, meId, onKind, onAssignee }: {
 }
 
 /** A post in the group chat. Tapping it opens the job's thread; holding it offers Delete. */
-export function JobBubble({ job, mine, showAuthor, meId, theme, colors, onPress, onLongPress, onDelete, selected }: {
+export function JobBubble({ job, mine, showAuthor, meId, theme, colors, onPress, onLongPress, selected }: {
     job: Job; mine: boolean; showAuthor: boolean; meId?: string; theme: 'light' | 'dark';
-    colors: ThemeColors; onPress: () => void; onLongPress?: () => void; onDelete?: () => void;
+    colors: ThemeColors; onPress: () => void; onLongPress?: () => void;
     selected?: boolean;
 }) {
     const width = useBubbleWidth() - 27;
@@ -163,7 +170,7 @@ export function JobBubble({ job, mine, showAuthor, meId, theme, colors, onPress,
             smartops={job.by_smartops} selected={selected}>
             {!!job.attachment && (
                 <View style={{ gap: 4 }}>
-                    <TeamImage a={job.attachment} colors={colors} width={width} />
+                    <TeamImage a={job.attachment} colors={colors} width={width} onLongPress={onLongPress} />
                     <FiledAs a={job.attachment} colors={colors} />
                     {!!readLine(job.attachment) && (
                         <Text style={[styles.read, { color: job.attachment.read_failed ? colors.warning : colors.textSecondary }]}>
@@ -175,7 +182,7 @@ export function JobBubble({ job, mine, showAuthor, meId, theme, colors, onPress,
             )}
             {!!job.voice && <VoiceNote voice={job.voice} colors={colors} tint={colors.primary} />}
             {!!job.body && !repeatsItems(job.body, job.attachment) && (
-                <ExpandableText text={job.body} style={[styles.body, { color: colors.text, opacity: job.status === 'cancelled' ? 0.55 : 1 }]} accent={colors.primary} />
+                <Words text={job.body} theme={theme} colors={colors} faded={job.status === 'cancelled'} />
             )}
             <JobTag job={job} colors={colors} meId={meId} />
             {(!!customer || !!job.erpnext_name) && (
@@ -190,21 +197,19 @@ export function JobBubble({ job, mine, showAuthor, meId, theme, colors, onPress,
                         {job.replies === 0 ? 'Reply' : job.replies === 1 ? '1 reply' : `${job.replies} replies`}
                     </Text>
                 </View>
-                <Meta time={job.created_at} colors={colors} status={job.status} onDelete={mine ? onDelete : undefined} />
+                <Meta time={job.created_at} colors={colors} status={job.status} />
             </View>
         </Shell>
     );
 }
 
 /** One message in a job's thread. A reply with no author is SmartOps itself. */
-export function ReplyBubble({ reply, mine, showAuthor, theme, colors, onRetryRead, retrying, onLongPress, onDelete, onPress, selected }: {
+export function ReplyBubble({ reply, mine, showAuthor, theme, colors, onRetryRead, retrying, onLongPress, onPress, selected }: {
     reply: Reply; mine: boolean; showAuthor: boolean; theme: 'light' | 'dark'; colors: ThemeColors;
     /** Offered under a photo/PDF whose read failed. */
     onRetryRead?: (documentId: string) => void; retrying?: boolean;
     /** Holding my own message offers Delete. */
     onLongPress?: () => void;
-    /** The trash button on my own message. */
-    onDelete?: () => void;
     /** Tap: adds or removes the message while messages are being chosen for sharing. */
     onPress?: () => void;
     selected?: boolean;
@@ -222,19 +227,19 @@ export function ReplyBubble({ reply, mine, showAuthor, theme, colors, onRetryRea
     return (
         <Shell mine={mine} showAuthor={showAuthor} authorName={reply.author.name} theme={theme} colors={colors}
             onPress={onPress} onLongPress={onLongPress} selected={selected}>
-            {!!reply.attachment && <TeamImage a={reply.attachment} colors={colors} width={width} />}
+            {!!reply.attachment && <TeamImage a={reply.attachment} colors={colors} width={width} onLongPress={onLongPress} />}
             {!!reply.attachment && <FiledAs a={reply.attachment} colors={colors} />}
             {!!reply.attachment && <ReadState a={reply.attachment} colors={colors} onRetry={onRetryRead} retrying={retrying} />}
             {!!reply.attachment && <ItemsList a={reply.attachment} colors={colors} />}
             {!!reply.voice && <VoiceNote voice={reply.voice} colors={colors} tint={colors.primary} />}
-            {!!reply.body && !repeatsItems(reply.body, reply.attachment) && (
-                <ExpandableText text={reply.body} style={[styles.body, { color: colors.text }]} accent={colors.primary} />
-            )}
-            <View style={styles.footer}>
-                {reply.closed_job
-                    ? <Text style={[styles.closed, { color: colors.success }]}>✓ closed the job</Text>
-                    : <View />}
-                <Meta time={reply.created_at} colors={colors} onDelete={mine ? onDelete : undefined} />
+            <View style={styles.foot}>
+                {!!reply.body && !repeatsItems(reply.body, reply.attachment) && (
+                    <View style={styles.words}>
+                        <Words text={reply.body} theme={theme} colors={colors} />
+                    </View>
+                )}
+                {reply.closed_job && <Text style={[styles.closed, { color: colors.success }]}>✓ closed the job</Text>}
+                <Meta time={reply.created_at} colors={colors} />
             </View>
         </Shell>
     );
@@ -337,15 +342,17 @@ const styles = StyleSheet.create({
     lineMine: { justifyContent: 'flex-end' },
     lineTheirs: { justifyContent: 'flex-start' },
     bubble: {
-        borderRadius: 18, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 8, gap: 7,
-        shadowColor: '#1F2421', shadowOpacity: 0.06, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1,
+        borderRadius: 9, paddingHorizontal: 9, paddingTop: 7, paddingBottom: 6, gap: 6,
+        shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: 1,
     },
-    mine: { borderBottomRightRadius: 6 },
-    theirs: { borderBottomLeftRadius: 6 },
+    mine: { borderTopRightRadius: 2 },
+    theirs: { borderTopLeftRadius: 2 },
     mineFirst: {},
     theirsFirst: {},
     author: { fontSize: 12, fontWeight: '800', marginBottom: -3 },
-    body: { fontSize: 14.5, lineHeight: 20 },
+    body: { fontSize: 15, lineHeight: 20 },
+    foot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 10 },
+    words: { flexShrink: 1, gap: 5 },
     deleted: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2, paddingVertical: 2 },
     deletedText: { fontSize: 14.5, fontStyle: 'italic' },
     read: { fontSize: 11.5, fontWeight: '600', paddingHorizontal: 2 },
@@ -377,7 +384,6 @@ const styles = StyleSheet.create({
     },
     retryText: { fontSize: 12.5, fontWeight: '800' },
     meta: { flexDirection: 'row', alignItems: 'center', gap: 3, marginLeft: 'auto' },
-    trash: { padding: 5, borderRadius: 14, marginRight: 4 },
     time: { fontSize: 11, fontWeight: '600' },
     system: {
         flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', maxWidth: '88%',

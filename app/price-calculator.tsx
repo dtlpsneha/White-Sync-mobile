@@ -72,7 +72,7 @@ export default function PriceCalculatorScreen() {
                 if (router.canGoBack()) {
                     router.back();
                 } else {
-                    router.replace('/home');
+                    router.dismissTo('/home');
                 }
                 return true;
             };
@@ -203,7 +203,7 @@ export default function PriceCalculatorScreen() {
                 title="Habasit Calculator"
                 subtitle="Live prices from ERPNext"
                 align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))}
                 rightIcon="refresh"
                 onRightPress={handleClearAll}
             >

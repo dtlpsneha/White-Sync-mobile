@@ -175,7 +175,7 @@ export default function PaymentDetailsScreen() {
             <ScreenHeader
                 title="Payment Details"
                 subtitle={PAY_BANK_NAME}
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))}
                 right={
                     <View style={styles.headerActions}>
                         <TouchableOpacity style={styles.headerBtn} onPress={share} disabled={!lines.length || busy} accessibilityLabel="Share PDF">

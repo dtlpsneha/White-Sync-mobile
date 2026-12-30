@@ -4,15 +4,17 @@
  * "file as", no voice note and no names to tap.
  */
 
-import React, { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from 'expo-router';
 
 import { Colors, Radius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { takeSharedFile } from '@/services/shareInbox';
 import { PickedFile } from '@/services/teamApi';
-import { pickAttachment } from './Attach';
+import { AttachSheet } from './Attach';
 import { isImageAttachment } from './chatUi';
 import { Quote, QuoteBar, withQuote } from './ReplyQuote';
 
@@ -28,7 +30,14 @@ export function DirectComposer({ onSend, placeholder, quote, onClearQuote }: {
     const [text, setText] = useState('');
     const [file, setFile] = useState<PickedFile | null>(null);
     const [sending, setSending] = useState(false);
+    const [attaching, setAttaching] = useState(false);
     const canSend = !sending && (!!text.trim() || !!file);
+
+    // A file shared from another app, for the person just picked: it waits here for Send.
+    useFocusEffect(useCallback(() => {
+        const shared = takeSharedFile('dmThread');
+        if (shared) setFile(shared);
+    }, []));
 
     const send = async () => {
         if (!canSend) return;
@@ -53,7 +62,7 @@ export function DirectComposer({ onSend, placeholder, quote, onClearQuote }: {
                 </View>
             )}
             <View style={styles.row}>
-                <TouchableOpacity onPress={() => pickAttachment(setFile)} hitSlop={8} style={styles.attach}
+                <TouchableOpacity onPress={() => { Keyboard.dismiss(); setAttaching(true); }} hitSlop={8} style={styles.attach}
                     accessibilityLabel="Attach a photo or PDF">
                     <Ionicons name="attach" size={26} color={colors.textSecondary} />
                 </TouchableOpacity>
@@ -72,6 +81,7 @@ export function DirectComposer({ onSend, placeholder, quote, onClearQuote }: {
                     {sending ? <ActivityIndicator color="#FFF" /> : <Ionicons name="send" size={18} color="#FFF" />}
                 </TouchableOpacity>
             </View>
+            <AttachSheet visible={attaching} onClose={() => setAttaching(false)} onPicked={setFile} />
         </View>
     );
 }

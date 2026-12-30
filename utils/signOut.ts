@@ -6,6 +6,7 @@ import * as SecureStore from 'expo-secure-store';
 import { apiPost } from '@/utils/api';
 import { apiUrl } from '@/constants/config';
 import { clearSessionCaches } from '@/utils/sessionCache';
+import { clearSavedData } from '@/utils/savedData';
 import { endSmartOpsSession } from '@/services/teamApi';
 
 const KEYS = ['session_cookies', 'user_name', 'is_manager', 'show_all_quotes', 'user_id', 'last_seen_pending_ids',
@@ -24,6 +25,7 @@ export async function signOut(tellServer = true): Promise<void> {
     }
     await endSmartOpsSession().catch(() => undefined);
     await Promise.all(KEYS.map(k => SecureStore.deleteItemAsync(k).catch(() => undefined)));
+    await clearSavedData();
     clearSessionCaches();
 }
 

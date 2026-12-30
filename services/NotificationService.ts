@@ -14,12 +14,14 @@ Notifications.setNotificationHandler({
 
 export const notificationService = {
     /** `threadId`: alerts with the same id are grouped in the tray (Android group, iOS thread), as WhatsApp does per chat. */
-    async postLocalNotification(title: string, body: string, data: any = {}, categoryId: string = 'default', threadId?: string) {
+    async postLocalNotification(title: string, body: string, data: any = {}, categoryId: string = 'default', threadId?: string, identifier?: string) {
         try {
             const finalTitle = String(title || 'Quotation Update').trim();
             const finalBody = String(body || 'A quotation requires your attention.').trim();
             await this.setupChannels();
             await Notifications.scheduleNotificationAsync({
+                // The same identifier replaces the alert already in the tray.
+                ...(identifier ? { identifier } : {}),
                 content: {
                     title: finalTitle,
                     body: finalBody,

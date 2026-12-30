@@ -25,6 +25,31 @@ export function withQuote(q: Quote | null | undefined, body: string): string {
     return q ? `${quoteLine(q)}\n${body}` : body;
 }
 
+/** The chat's background, and the two bubble colours, in both chats. */
+export const CHAT_BG = { light: '#ECE5DD', dark: '#0B141A' };
+export const MINE_BG = { light: '#DCF8C6', dark: '#005C4B' };
+export const THEIRS_BG = { light: '#FFFFFF', dark: '#202C33' };
+
+/** A reply is sent as "↪ Name: quoted words" on the first line (see withQuote). */
+export function splitQuote(text: string): { who: string; quoted: string; body: string } | null {
+    const m = /^↪ ([^:\n]+): ([^\n]*)\n([\s\S]*)$/.exec(text);
+    return m ? { who: m[1], quoted: m[2], body: m[3] } : null;
+}
+
+/** The quoted message at the top of a reply's bubble. */
+export function QuotedBlock({ who, quoted, theme, accent, muted }: {
+    who: string; quoted: string; theme: 'light' | 'dark'; accent: string; muted: string;
+}) {
+    return (
+        <View style={[styles.quote, {
+            backgroundColor: theme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)', borderLeftColor: accent,
+        }]}>
+            <Text style={[styles.quoteWho, { color: accent }]} numberOfLines={1}>{who}</Text>
+            <Text style={[styles.quoteText, { color: muted }]} numberOfLines={2}>{quoted}</Text>
+        </View>
+    );
+}
+
 type Tones = { primary: string; text: string; textSecondary: string; background: string; border: string };
 
 /** The bar above the message box while replying to someone. */
@@ -82,6 +107,9 @@ export function SwipeToReply({ onReply, enabled = true, children }: {
 }
 
 const styles = StyleSheet.create({
+    quote: { borderLeftWidth: 4, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 5 },
+    quoteWho: { fontSize: 12.5, fontWeight: '800' },
+    quoteText: { fontSize: 13, lineHeight: 17 },
     bar: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 10, paddingVertical: 8, paddingRight: 8 },
     stripe: { width: 3, alignSelf: 'stretch', borderRadius: 2, marginLeft: 8 },
     who: { fontSize: 12, fontWeight: '800' },

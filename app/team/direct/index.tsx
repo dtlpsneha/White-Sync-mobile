@@ -16,7 +16,8 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { checkDirect } from '@/services/directAlerts';
-import { DirectConversation, People, shortTime, team } from '@/services/teamApi';
+import { onSharedFile, setSharedFile, takeSharedFile } from '@/services/shareInbox';
+import { DirectConversation, People, PickedFile, shortTime, team } from '@/services/teamApi';
 import { onSessionEnd } from '@/utils/sessionCache';
 
 // Coming back to the app refreshes at once, so a slower check costs little.
@@ -25,7 +26,7 @@ const POLL_MS = 15000;
 /** One line of the list: a person, with our conversation if there is one. */
 type Row = { person_id: string; name: string; chat: DirectConversation | null };
 
-export default function DirectListScreen() {
+export function DirectPane({ embedded = false }: { embedded?: boolean }) {
     const router = useRouter();
     const theme = useColorScheme() ?? 'light';
     const colors = Colors[theme];
@@ -34,6 +35,7 @@ export default function DirectListScreen() {
     const [error, setError] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
     const [q, setQ] = useState('');
+    const [sharing, setSharing] = useState<PickedFile | null>(null); // shared from another app: who gets it?
 
     const peopleLoaded = useRef(false);
     // Asked again with each check until it arrives: without it only the conversations show.
@@ -50,7 +52,7 @@ export default function DirectListScreen() {
         setRefreshing(false);
     }, [loadPeople]);
 
-    useEffect(() => onSessionEnd(() => { peopleLoaded.current = false; setRows(null); setPeople(null); setError(null); }), []);
+    useEffect(() => onSessionEnd(() => { peopleLoaded.current = false; setRows(null); setPeople(null); setError(null); setSharing(null); }), []);
 
     useFocusEffect(useCallback(() => {
         load();
@@ -59,8 +61,22 @@ export default function DirectListScreen() {
         return () => { clearInterval(timer); app.remove(); };
     }, [load]));
 
-    const open = (id: string, name: string) =>
+    useFocusEffect(useCallback(() => {
+        const take = () => {
+            const shared = takeSharedFile('dm');
+            if (shared) setSharing(shared);
+        };
+        take();
+        return onSharedFile(take);
+    }, []));
+
+    const open = (id: string, name: string) => {
+        if (sharing) {
+            setSharedFile(sharing, 'dmThread');
+            setSharing(null);
+        }
         router.push({ pathname: '/team/direct/[id]', params: { id, name } });
+    };
 
     // Conversations in the server's order (latest first), then everyone without one, by name.
     const list = useMemo<Row[]>(() => {
@@ -80,12 +96,25 @@ export default function DirectListScreen() {
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
-            <ScreenHeader
-                title="Private messages"
-                subtitle="Only you and the other person see these"
-                align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/team'))}
-            />
+            {!embedded && (
+                <ScreenHeader
+                    title="Private messages"
+                    subtitle="Only you and the other person see these"
+                    align="left"
+                    onBack={() => (router.canGoBack() ? router.back() : router.replace('/team'))}
+                />
+            )}
+            {sharing && (
+                <View style={[styles.sharing, { backgroundColor: colors.primarySoft }]}>
+                    <Ionicons name="attach" size={20} color={colors.primary} />
+                    <Text style={[styles.sharingText, { color: colors.text }]} numberOfLines={2}>
+                        Choose who gets {sharing.name || 'this file'}
+                    </Text>
+                    <TouchableOpacity onPress={() => setSharing(null)} hitSlop={10}>
+                        <Text style={[styles.sharingCancel, { color: colors.primary }]}>Cancel</Text>
+                    </TouchableOpacity>
+                </View>
+            )}
             <View style={[styles.search, { backgroundColor: colors.surfaceSecondary }]}>
                 <Ionicons name="search" size={18} color={colors.textSecondary} />
                 <TextInput
@@ -112,21 +141,28 @@ export default function DirectListScreen() {
                     return (
                         <TouchableOpacity onPress={() => open(item.person_id, item.name)} activeOpacity={0.6}
                             style={[styles.row, { backgroundColor: colors.background }]}>
-                            <Avatar name={item.name} size={50} round />
+                            <Avatar name={item.name} size={52} round />
                             <View style={[styles.body, { borderBottomColor: colors.border }]}>
                                 <View style={styles.line}>
                                     <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
                                         {displayName(item.name)}
                                     </Text>
                                     {!!chat && (
-                                        <Text style={[styles.when, { color: unread ? colors.success : colors.textSecondary }]}>
+                                        <Text style={[styles.when, unread > 0
+                                            ? { color: colors.text, fontWeight: '800' }
+                                            : { color: colors.textSecondary }]}>
                                             {shortTime(chat.last_at)}
                                         </Text>
                                     )}
                                 </View>
                                 <View style={styles.line}>
-                                    <Text style={[styles.last, { color: unread ? colors.text : colors.textSecondary }]} numberOfLines={1}>
-                                        {chat ? `${chat.from_me ? 'You: ' : ''}${chat.last_text}` : 'Tap to start a chat'}
+                                    {/* A tick before what I sent, a green pointer before what waits for me. */}
+                                    {!!chat && chat.from_me && <Ionicons name="checkmark" size={16} color={colors.textSecondary} />}
+                                    {unread > 0 && <Ionicons name="caret-forward" size={13} color={colors.success} />}
+                                    <Text style={[styles.last, unread > 0
+                                        ? { color: colors.text, fontWeight: '700' }
+                                        : { color: colors.textSecondary }]} numberOfLines={1}>
+                                        {chat ? chat.last_text || 'Attachment' : 'Tap to start a chat'}
                                     </Text>
                                     {unread > 0 && (
                                         <View style={[styles.count, { backgroundColor: colors.success }]}>
@@ -156,18 +192,26 @@ export default function DirectListScreen() {
 const styles = StyleSheet.create({
     container: { flex: 1 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 16 },
-    body: { flex: 1, paddingVertical: 12, paddingRight: 16, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth },
-    line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    body: { flex: 1, paddingVertical: 14, paddingRight: 16, gap: 5, borderBottomWidth: StyleSheet.hairlineWidth },
+    line: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     name: { flex: 1, fontSize: 16, fontWeight: '700' },
     listError: { paddingHorizontal: 16, paddingVertical: 6 },
     last: { flex: 1, fontSize: 13.5 },
-    when: { fontSize: 11.5, fontWeight: '600' },
-    count: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center' },
+    when: { fontSize: 11.5, fontWeight: '500' },
+    count: { minWidth: 22, height: 20, borderRadius: 4, paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center' },
     countText: { color: '#FFF', fontSize: 11, fontWeight: '800' },
     empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 12, paddingVertical: 40 },
     emptyIcon: { width: 76, height: 76, borderRadius: 38, justifyContent: 'center', alignItems: 'center' },
     emptyTitle: { fontSize: 18, fontWeight: '900', textAlign: 'center' },
     emptyText: { fontSize: 14, lineHeight: 20, textAlign: 'center', fontWeight: '500' },
     search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, marginVertical: 10, borderRadius: 22, paddingHorizontal: 14 },
+    sharing: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12 },
+    sharingText: { flex: 1, fontSize: 13.5, fontWeight: '700' },
+    sharingCancel: { fontSize: 13.5, fontWeight: '800' },
     searchText: { flex: 1, paddingVertical: 9, fontSize: 15 },
 });
+
+/** Private messages as its own screen (the share flow and old links still open it). */
+export default function DirectListScreen() {
+    return <DirectPane />;
+}

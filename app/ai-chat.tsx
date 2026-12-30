@@ -272,7 +272,7 @@ export default function AiChatScreen() {
                 <ScreenHeader
                     title="SmartOps AI"
                     subtitle="Type / to look up a customer"
-                    onBack={() => router.canGoBack() ? router.back() : router.replace('/home')}
+                    onBack={() => router.canGoBack() ? router.back() : router.dismissTo('/home')}
                     right={
                         <View style={styles.headerActions}>
                             <Pressable

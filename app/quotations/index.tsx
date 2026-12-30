@@ -33,14 +33,11 @@ export default function QuotationListScreen() {
     const [dashboardVisible, setDashboardVisible] = useState(false);
     const [all, setAll] = useState<Quotation[] | null>(null);
 
-    // This screen is reached via router.replace (see SideNav), so there is
-    // nothing beneath it on the navigation stack — without this, Android's
-    // hardware/gesture back button falls through and exits the app instead
-    // of going to Home, unlike the on-screen back arrow above.
+    // Android's hardware back button goes to Home, like the on-screen arrow.
     useFocusEffect(
         useCallback(() => {
             const onBackPress = () => {
-                router.replace('/home');
+                router.dismissTo('/home');
                 return true;
             };
             const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
@@ -106,7 +103,7 @@ export default function QuotationListScreen() {
                 title="Quotations"
                 subtitle="Created quotations"
                 align="left"
-                onBack={() => router.replace('/home')}
+                onBack={() => router.dismissTo('/home')}
                 rightIcon="options-outline"
                 onRightPress={() => setDashboardVisible(true)}
             >

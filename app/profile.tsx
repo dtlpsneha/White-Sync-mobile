@@ -44,7 +44,7 @@ export default function ProfileScreen() {
     useFocusEffect(
         useCallback(() => {
             const onBackPress = () => {
-                router.replace('/home');
+                router.dismissTo('/home');
                 return true;
             };
             const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
@@ -136,7 +136,7 @@ export default function ProfileScreen() {
         <View style={[styles.container, { backgroundColor: colors.background }]}>
             <Stack.Screen options={{ headerShown: false }} />
 
-            <ScreenHeader title="Profile" subtitle="Your account and app settings" align="left" onBack={() => router.replace('/home')}>
+            <ScreenHeader title="Profile" subtitle="Your account and app settings" align="left" onBack={() => router.dismissTo('/home')}>
                 {/* Who is signed in, on the charcoal band. */}
                 <View style={styles.identity}>
                     <View style={styles.avatar}>

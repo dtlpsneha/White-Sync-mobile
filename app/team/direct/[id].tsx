@@ -12,7 +12,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { DirectBubble } from '@/components/team/DirectBubble';
 import { DirectComposer } from '@/components/team/DirectComposer';
-import { Quote, SwipeToReply } from '@/components/team/ReplyQuote';
+import { JumpToBottom } from '@/components/team/JumpToBottom';
+import { CHAT_BG, Quote, SwipeToReply } from '@/components/team/ReplyQuote';
 import { DayDivider } from '@/components/team/Bubbles';
 import { dayLabel, displayName, sameDay } from '@/components/team/chatUi';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -118,7 +119,7 @@ export default function DirectThreadScreen() {
                 align="left"
                 onBack={() => (router.canGoBack() ? router.back() : router.replace('/team/direct'))}
             />
-            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            <KeyboardAvoidingView style={{ flex: 1, backgroundColor: CHAT_BG[theme] }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
                 {error && (
                     <TouchableOpacity onPress={() => { setLoading(true); load(); }}
@@ -136,24 +137,30 @@ export default function DirectThreadScreen() {
                         <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No messages yet. Say hello to {first}.</Text>
                     </View>
                 ) : (
-                    <FlatList
-                        ref={listRef}
-                        inverted
-                        data={items}
-                        keyExtractor={i => (i.type === 'msg' ? i.message.id : i.key)}
-                        renderItem={({ item }) => item.type === 'day'
-                            ? <DayDivider label={item.label} colors={colors} />
-                            : <SwipeToReply enabled={!item.message.deleted}
-                                onReply={() => setQuote({
-                                    name: item.message.from_me ? 'You' : displayName(name),
-                                    text: item.message.text || (item.message.file ? `Attachment: ${item.message.file.name}` : ''),
-                                })}>
-                                <DirectBubble message={item.message} theme={theme} colors={colors}
-                                    onDelete={() => askDelete(item.message)} />
-                            </SwipeToReply>}
-                        contentContainerStyle={{ paddingVertical: 10 }}
-                        keyboardShouldPersistTaps="handled"
-                    />
+                    <JumpToBottom colors={colors} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}>
+                        {onScroll => (
+                            <FlatList
+                                ref={listRef}
+                                onScroll={onScroll}
+                                scrollEventThrottle={32}
+                                inverted
+                                data={items}
+                                keyExtractor={i => (i.type === 'msg' ? i.message.id : i.key)}
+                                renderItem={({ item }) => item.type === 'day'
+                                    ? <DayDivider label={item.label} colors={colors} />
+                                    : <SwipeToReply enabled={!item.message.deleted}
+                                        onReply={() => setQuote({
+                                            name: item.message.from_me ? 'You' : displayName(name),
+                                            text: item.message.text || (item.message.file ? `Attachment: ${item.message.file.name}` : ''),
+                                        })}>
+                                        <DirectBubble message={item.message} theme={theme} colors={colors} them={first}
+                                            onDelete={() => askDelete(item.message)} />
+                                    </SwipeToReply>}
+                                contentContainerStyle={{ paddingVertical: 10 }}
+                                keyboardShouldPersistTaps="handled"
+                            />
+                        )}
+                    </JumpToBottom>
                 )}
                 <DirectComposer onSend={send} placeholder={`Message ${first}…`} quote={quote} onClearQuote={() => setQuote(null)} />
             </KeyboardAvoidingView>

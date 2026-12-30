@@ -32,7 +32,7 @@ export default function DispatchListScreen() {
     return (
         <View style={[styles.page, { backgroundColor: colors.background }]}>
             <ScreenHeader title="Dispatch" subtitle="Goods sent out against invoices" align="left"
-                onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))} />
+                onBack={() => (router.canGoBack() ? router.back() : router.dismissTo('/home'))} />
             {!!error && (
                 <TouchableOpacity onPress={load} style={[styles.error, { borderColor: colors.danger, backgroundColor: colors.surface }]}>
                     <Text style={{ color: colors.text, fontWeight: '600' }}>{error}</Text>

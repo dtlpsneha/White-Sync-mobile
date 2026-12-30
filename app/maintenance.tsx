@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, BackHandler, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { NEW_CUSTOMER_PLACEHOLDER } from '@/services/quotationRequest';
 import { listDocs } from '@/services/tallyData';
 
@@ -40,7 +40,6 @@ export default function MaintenanceScreen() {
     const { s, vs, ms } = useResponsive();
     const styles = getStyles({ s, vs, ms });
 
-    const [tab, setTab] = useState<'phone' | 'erp'>('phone');
     const [erpVisits, setErpVisits] = useState<ErpVisit[] | null>(null);
     const [erpError, setErpError] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
@@ -60,14 +59,11 @@ export default function MaintenanceScreen() {
         setRefreshing(false);
     }, []);
 
-    // Reached via router.replace (see SideNav), so nothing sits beneath it
-    // on the navigation stack — without this, Android's hardware/gesture
-    // back button exits the app instead of going to Home like the
-    // on-screen back arrow does.
+    // Android's hardware back button goes to Home, like the on-screen arrow.
     useFocusEffect(
         useCallback(() => {
             const onBackPress = () => {
-                router.replace('/home');
+                router.dismissTo('/home');
                 return true;
             };
             const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
@@ -83,15 +79,19 @@ export default function MaintenanceScreen() {
         }, [loadErpVisits])
     );
 
-    const syncedCount = savedVisits.filter(v => !!v.erp_name).length;
-    const notSynced = savedVisits.length - syncedCount;
+    // One list: this phone's visits, plus the ERP visits that are not already among them.
+    const rows = useMemo(() => {
+        const onPhone = new Set(savedVisits.map(v => v.erp_name).filter(Boolean));
+        return [
+            ...savedVisits.map(v => ({ date: v.date_of_visit || '', synced: !!v.erp_name, phone: v as CustomerVisit | null, erp: null as ErpVisit | null })),
+            ...(erpVisits || []).filter(v => !onPhone.has(v.name))
+                .map(v => ({ date: v.mntc_date || '', synced: true, phone: null as CustomerVisit | null, erp: v as ErpVisit | null })),
+        ].sort((a, b) => b.date.localeCompare(a.date));
+    }, [savedVisits, erpVisits]);
+    const syncedCount = rows.filter(r => r.synced).length;
+    const notSynced = rows.length - syncedCount;
     const [show, setShow] = useState<'all' | 'synced' | 'pending'>('all');
-    const shown = useMemo(
-        () => savedVisits.filter(v => (show === 'all' ? true : show === 'synced' ? !!v.erp_name : !v.erp_name)),
-        [savedVisits, show],
-    );
-    const erpCount = (status: string) =>
-        erpVisits ? String(erpVisits.filter(v => v.completion_status === status).length) : '—';
+    const shown = rows.filter(r => (show === 'all' ? true : show === 'synced' ? r.synced : !r.synced));
 
     const dateTile = (iso?: string) => {
         const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
@@ -103,41 +103,30 @@ export default function MaintenanceScreen() {
         );
     };
 
-    const erpList = () => {
-        if (erpError) {
-            return (
-                <TouchableOpacity onPress={loadErpVisits}>
-                    <Text style={[styles.emptyText, { color: colors.danger }]}>{erpError} Tap to retry.</Text>
-                </TouchableOpacity>
-            );
-        }
-        if (!erpVisits) return <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />;
-        if (!erpVisits.length) return <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No visits in ERP.</Text>;
-        return erpVisits.map(v => {
-            const full = v.completion_status === 'Fully Completed';
-            const edge = full ? colors.success : colors.warning;
-            const year = (v.mntc_date || '').slice(0, 4);
-            return (
-                <View key={v.name} style={[styles.visitCard, Shadow.card(theme), { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                    <View style={[styles.edge, { backgroundColor: edge }]} />
-                    <View style={styles.visitHead}>
-                        {dateTile(v.mntc_date)}
-                        <View style={{ flex: 1 }}>
-                            <Text style={[styles.visitTitle, { color: colors.text }]} numberOfLines={2}>{erpVisitTitle(v)}</Text>
-                            <Text style={[styles.visitSub, { color: colors.textSecondary }]} numberOfLines={1}>
-                                {[v.name, year, v.maintenance_type].filter(Boolean).join(' · ')}
-                            </Text>
-                            {!!v.along_with && (
-                                <Text style={[styles.visitSub, { color: colors.textSecondary }]} numberOfLines={1}>with {v.along_with}</Text>
-                            )}
-                        </View>
-                    </View>
-                    <View style={{ flexDirection: 'row' }}>
-                        <StatusPill text={v.completion_status || 'Pending'} color={edge} />
+    const erpCard = (v: ErpVisit) => {
+        const full = v.completion_status === 'Fully Completed';
+        const edge = full ? colors.success : colors.warning;
+        const year = (v.mntc_date || '').slice(0, 4);
+        return (
+            <View key={v.name} style={[styles.visitCard, Shadow.card(theme), { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <View style={[styles.edge, { backgroundColor: edge }]} />
+                <View style={styles.visitHead}>
+                    {dateTile(v.mntc_date)}
+                    <View style={{ flex: 1 }}>
+                        <Text style={[styles.visitTitle, { color: colors.text }]} numberOfLines={2}>{erpVisitTitle(v)}</Text>
+                        <Text style={[styles.visitSub, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {[v.name, year, v.maintenance_type].filter(Boolean).join(' · ')}
+                        </Text>
+                        {!!v.along_with && (
+                            <Text style={[styles.visitSub, { color: colors.textSecondary }]} numberOfLines={1}>with {v.along_with}</Text>
+                        )}
                     </View>
                 </View>
-            );
-        });
+                <View style={{ flexDirection: 'row' }}>
+                    <StatusPill text={v.completion_status || 'Pending'} color={edge} />
+                </View>
+            </View>
+        );
     };
 
     return (
@@ -146,19 +135,15 @@ export default function MaintenanceScreen() {
 
             <ScreenHeader
                 title="Customer Visit"
-                subtitle={tab === 'phone' ? 'Saved on this phone' : 'Visits in ERP'}
+                subtitle="Planned and completed visits"
                 align="left"
-                onBack={() => router.replace('/home')}
+                onBack={() => router.dismissTo('/home')}
             >
                 <BandStats
-                    items={tab === 'phone' ? [
-                        { label: 'Saved', value: String(savedVisits.length), note: 'visits on phone' },
-                        { label: 'Synced', value: String(syncedCount), note: 'sent to ERP', color: colors.mint },
+                    items={[
+                        { label: 'Visits', value: String(rows.length), note: 'in all' },
+                        { label: 'In ERP', value: String(syncedCount), note: 'synced', color: colors.mint },
                         { label: 'Not synced', value: String(notSynced), note: 'retry on open', color: colors.amber },
-                    ] : [
-                        { label: 'Visits', value: erpVisits ? String(erpVisits.length) : '—', note: 'in ERP' },
-                        { label: 'Completed', value: erpCount('Fully Completed'), note: 'fully', color: colors.mint },
-                        { label: 'Partial', value: erpCount('Partially Completed'), note: 'partially', color: colors.amber },
                     ]}
                 />
             </ScreenHeader>
@@ -172,27 +157,9 @@ export default function MaintenanceScreen() {
                         onRefresh={() => { setRefreshing(true); loadErpVisits(); }} />
                 }
             >
-                <View style={[styles.tabs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                    {([['phone', 'On this phone'], ['erp', 'In ERP']] as const).map(([key, text]) => {
-                        const on = tab === key;
-                        return (
-                            <TouchableOpacity
-                                key={key}
-                                onPress={() => setTab(key)}
-                                accessibilityRole="tab"
-                                accessibilityState={{ selected: on }}
-                                style={[styles.tab, on && { backgroundColor: colors.ink }]}
-                            >
-                                <Text style={[styles.tabText, { color: on ? '#FFF' : colors.text }]}>{text}</Text>
-                            </TouchableOpacity>
-                        );
-                    })}
-                </View>
-
-                {tab === 'erp' ? erpList() : (<>
                 <View style={styles.chips}>
                     {([
-                        ['all', 'All', savedVisits.length],
+                        ['all', 'All', rows.length],
                         ['synced', 'Synced', syncedCount],
                         ['pending', 'Not synced', notSynced],
                     ] as const).map(([key, text, n]) => {
@@ -210,12 +177,20 @@ export default function MaintenanceScreen() {
                     })}
                 </View>
 
+                {erpError ? (
+                    <TouchableOpacity onPress={loadErpVisits}>
+                        <Text style={[styles.erpNote, { color: colors.danger }]}>{erpError} Tap to retry.</Text>
+                    </TouchableOpacity>
+                ) : !erpVisits ? (
+                    <Text style={[styles.erpNote, { color: colors.textSecondary }]}>Loading visits from ERP…</Text>
+                ) : null}
+
                 {shown.length === 0 ? (
                     <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                        {savedVisits.length === 0 ? 'No visits saved yet. Tap + to add a visit.' : 'No visits in this list.'}
+                        {rows.length === 0 ? 'No visits yet. Tap + to add a visit.' : 'No visits in this list.'}
                     </Text>
-                ) : shown.map(v => {
-                    const synced = !!v.erp_name;
+                ) : shown.map(({ phone: v, erp, synced }) => {
+                    if (!v) return erpCard(erp!);
                     const edge = synced ? colors.success : colors.danger;
                     const who = [v.executive || '-', v.along_with.length ? `with ${v.along_with.join(', ')}` : ''].filter(Boolean).join(' · ');
                     return (
@@ -248,7 +223,6 @@ export default function MaintenanceScreen() {
                         </View>
                     );
                 })}
-                </>)}
             </ScrollView>
 
             <TouchableOpacity
@@ -271,9 +245,7 @@ function getStyles({ s, vs, ms }: { s: (n: number) => number; vs: (n: number) =>
         container: { flex: 1 },
         scrollContent: { flex: 1 },
         scrollInner: { paddingTop: vs(16), paddingBottom: vs(120), paddingHorizontal: s(16), gap: 12 },
-        tabs: { flexDirection: 'row', gap: 4, padding: 4, borderWidth: 1, borderRadius: Radius.pill },
-        tab: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: Radius.pill },
-        tabText: { fontSize: 13, fontWeight: '800' },
+        erpNote: { fontSize: 12, fontWeight: '700', textAlign: 'center' },
         chips: { flexDirection: 'row', gap: 8, marginBottom: 2 },
         chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 13, paddingVertical: 7, borderRadius: Radius.pill, borderWidth: 1 },
         chipText: { fontSize: 12.5, fontWeight: '700' },

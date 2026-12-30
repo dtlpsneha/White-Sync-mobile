@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { ActivityIndicator, Alert, BackHandler, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Keyboard, Alert, BackHandler, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
@@ -22,7 +22,13 @@ import {
     matchItems,
 } from '@/services/quotationRequest';
 import { SaveResult, SaveResultDialog } from '@/components/quotation/SaveResultDialog';
+import { AttachSheet } from '@/components/team/Attach';
+import { onSharedFile, takeSharedFile } from '@/services/shareInbox';
+import { PickedFile } from '@/services/teamApi';
+import { apiUrl } from '@/constants/config';
+import { uploadFile } from '@/utils/api';
 
+type Attachment = { uri: string; name: string; type: string };
 type Line = { key: number; item: RequestItem | null; query: string; qty: string };
 /** One brand's items, or why they could not be read. */
 type BrandItems = { items?: RequestItem[]; error?: string };
@@ -51,6 +57,8 @@ export default function QuotationRequestScreen() {
     // A customer that is not in ERP yet: typed here instead of picked.
     const [newCustomer, setNewCustomer] = useState('');
     const [notes, setNotes] = useState('');
+    const [attachments, setAttachments] = useState<Attachment[]>([]);
+    const [attaching, setAttaching] = useState(false);
     const [saving, setSaving] = useState(false);
     // Checked and set at once, so a double tap cannot save twice.
     const busy = useRef(false);
@@ -94,6 +102,23 @@ export default function QuotationRequestScreen() {
 
     const removeLine = (key: number) =>
         setLines(ls => (ls.length > 1 ? ls.filter(l => l.key !== key) : ls));
+
+    // Only sets state, so it never changes and the share listener below can use it.
+    const addAttachment = useCallback((f: PickedFile) => {
+        const name = f.name || f.uri.split('/').pop() || 'file.jpg';
+        const type = f.mimeType || (name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+        setAttachments(prev => (prev.some(a => a.uri === f.uri) ? prev : [...prev, { uri: f.uri, name, type }]));
+    }, []);
+
+    // A file shared from another app for this request: kept while the steps are filled in.
+    useFocusEffect(useCallback(() => {
+        const take = () => {
+            const shared = takeSharedFile('quote');
+            if (shared) addAttachment(shared);
+        };
+        take();
+        return onSharedFile(take);
+    }, [addAttachment]));
 
     const chooseBrand = (b: string) => {
         setBrand(b);
@@ -157,6 +182,17 @@ export default function QuotationRequestScreen() {
                 specialInstructions: specialInstructions.trim() || undefined,
                 boExecutive: boExecutive || undefined,
             });
+            // Attach the chosen files to the saved draft. A failed file is reported, the draft stays.
+            const failed: string[] = [];
+            const cookies = attachments.length ? await SecureStore.getItemAsync('session_cookies') : null;
+            for (const f of attachments) {
+                try {
+                    const up: any = await uploadFile(apiUrl('/api/method/upload_file'), f, cookies, { doctype: 'Quotation', docname: name });
+                    if (!up.ok) failed.push(f.name);
+                } catch {
+                    failed.push(f.name);
+                }
+            }
             // The draft is saved; now email it to the HOS address from the logged-in user's address.
             const senderName = (await SecureStore.getItemAsync('user_name')) || '';
             const typeLabel = type === 'quotation' ? 'Quotation' : 'Proforma';
@@ -207,6 +243,9 @@ export default function QuotationRequestScreen() {
                 date,
                 email,
             });
+            if (failed.length) {
+                Alert.alert('Files not attached', `${name} was saved, but these files were not attached: ${failed.join(', ')}. Add them in ERP.`);
+            }
         } catch (e: any) {
             Alert.alert('Not saved', e?.message || 'ERP did not accept the request.');
         } finally {
@@ -244,6 +283,7 @@ export default function QuotationRequestScreen() {
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
             <Stack.Screen options={{ headerShown: false }} />
+            <AttachSheet visible={attaching} onClose={() => setAttaching(false)} onPicked={addAttachment} />
             <SaveResultDialog
                 result={saveResult}
                 onClose={() => { setSaveResult(null); router.back(); }}
@@ -252,6 +292,16 @@ export default function QuotationRequestScreen() {
                 <StepTracker steps={['Executive', 'Source', 'Brand', 'Type', 'Details']} current={step} />
                 {chosen.length ? <BandChips items={chosen} /> : null}
             </ScreenHeader>
+
+            {/* Before the details step, say that the file is waiting. */}
+            {!!attachments.length && !(boExecutive && source && brand && type) && (
+                <View style={[styles.waiting, { backgroundColor: colors.primarySoft }]}>
+                    <Ionicons name="attach" size={18} color={colors.primary} />
+                    <Text style={[styles.fileName, { color: colors.text }]} numberOfLines={2}>
+                        {attachments.length === 1 ? attachments[0].name : `${attachments.length} files`} will be attached to this request
+                    </Text>
+                </View>
+            )}
 
             {!boExecutive ? (
                 <View style={styles.pad}>
@@ -355,6 +405,23 @@ export default function QuotationRequestScreen() {
                         <TouchableOpacity style={[styles.addItemBtn, { borderColor: colors.primary }]} onPress={addLine}>
                             <Ionicons name="add" size={18} color={colors.primary} />
                             <Text style={[styles.addItemText, { color: colors.primaryVariant }]}>Add item</Text>
+                        </TouchableOpacity>
+                    </SectionCard>
+
+                    <SectionCard icon="attach" title="Attachments" subtitle={attachments.length ? `${attachments.length} ${attachments.length === 1 ? 'file' : 'files'}` : 'Optional · photo or PDF'}>
+                        {attachments.map(f => (
+                            <View key={f.uri} style={[styles.fileRow, { borderColor: colors.border }]}>
+                                <Ionicons name={f.type.includes('pdf') ? 'document-text-outline' : 'image-outline'} size={18} color={colors.primary} />
+                                <Text style={[styles.fileName, { color: colors.text }]} numberOfLines={1}>{f.name}</Text>
+                                <TouchableOpacity onPress={() => setAttachments(prev => prev.filter(a => a.uri !== f.uri))} hitSlop={8}
+                                    disabled={saving} accessibilityLabel={`Remove ${f.name}`}>
+                                    <Ionicons name="close-circle" size={20} color={colors.danger} />
+                                </TouchableOpacity>
+                            </View>
+                        ))}
+                        <TouchableOpacity style={[styles.addItemBtn, { borderColor: colors.primary }]} onPress={() => { Keyboard.dismiss(); setAttaching(true); }}>
+                            <Ionicons name="attach" size={18} color={colors.primary} />
+                            <Text style={[styles.addItemText, { color: colors.primaryVariant }]}>Add attachment</Text>
                         </TouchableOpacity>
                     </SectionCard>
 
@@ -504,6 +571,9 @@ const styles = StyleSheet.create({
     lineHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     addItemBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.5, borderStyle: 'dashed', borderRadius: Radius.md, paddingVertical: 12 },
     addItemText: { fontSize: 14, fontWeight: '800' },
+    fileRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: 12, paddingVertical: 10 },
+    fileName: { flex: 1, fontSize: 13, fontWeight: '600' },
+    waiting: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 10 },
     saveBtn: { flexDirection: 'row', gap: 8, borderRadius: 16, height: 54, alignItems: 'center', justifyContent: 'center', marginTop: 4, shadowColor: '#E4572E', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
     saveText: { color: '#FFF', fontSize: 16, fontWeight: '800' },
 });
